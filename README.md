@@ -115,14 +115,14 @@ The firmware combines high-frequency GPS positioning (`TinyGPSPlus`), 6-axis ine
 ## Added Functions & Modules
 
 ### 1. Domain Layer (`src/Domain/`)
-- `StartupMode`, `startupModeToString()`, `startupModeFromString()` ([`DeviceConfig.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Domain/Entities/DeviceConfig.h)): Power-on state modes (`Off`, `On`, `Stay`) and persistent fields `lastRelayState`, `pulseEnabled`, `pulseWidthMs`, `sledOnline`, alongside cellular `apn`, `apnUser`, `apnPass`, `emergencyPhone`, `smsEnabled`, `accidentSensitivity`, and `rolloverAngleDeg`.
-- `TimerType`, `ScheduledTimer` ([`ScheduledTimer.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Domain/Entities/ScheduledTimer.h)): Entity for local scheduled timers (`Once`, `Repeat`, `Duration`) with `startAction` and `endAction`.
-- `IIndicator::setSledOnline()`, `IIndicator::isSledOnline()` ([`IIndicator.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Domain/Interfaces/IIndicator.h)): Non-blocking states `Disconnected`, `Connecting`, `QuickPairing`, `CompatibleAp`, `OtaProgress`, `Operational`, and `Error`.
-- `IConfigRepository::saveLastRelayState()`, `saveStartupMode()`, `savePulseConfig()`, `saveSledOnline()`, `saveTimers()`, `loadTimers()` ([`IConfigRepository.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Domain/Interfaces/IConfigRepository.h)).
-- `ITimeProvider::epochSeconds()` ([`ITimeProvider.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Domain/Interfaces/ITimeProvider.h)).
+- `StartupMode`, `startupModeToString()`, `startupModeFromString()` ([`DeviceConfig.h`](src/Domain/Entities/DeviceConfig.h)): Power-on state modes (`Off`, `On`, `Stay`) and persistent fields `lastRelayState`, `pulseEnabled`, `pulseWidthMs`, `sledOnline`, alongside cellular `apn`, `apnUser`, `apnPass`, `emergencyPhone`, `smsEnabled`, `accidentSensitivity`, and `rolloverAngleDeg`.
+- `TimerType`, `ScheduledTimer` ([`ScheduledTimer.h`](src/Domain/Entities/ScheduledTimer.h)): Entity for local scheduled timers (`Once`, `Repeat`, `Duration`) with `startAction` and `endAction`.
+- `IIndicator::setSledOnline()`, `IIndicator::isSledOnline()` ([`IIndicator.h`](src/Domain/Interfaces/IIndicator.h)): Non-blocking states `Disconnected`, `Connecting`, `QuickPairing`, `CompatibleAp`, `OtaProgress`, `Operational`, and `Error`.
+- `IConfigRepository::saveLastRelayState()`, `saveStartupMode()`, `savePulseConfig()`, `saveSledOnline()`, `saveTimers()`, `loadTimers()` ([`IConfigRepository.h`](src/Domain/Interfaces/IConfigRepository.h)).
+- `ITimeProvider::epochSeconds()` ([`ITimeProvider.h`](src/Domain/Interfaces/ITimeProvider.h)).
 
 ### 2. Application Layer (`src/Application/`)
-- `RelayService` ([`RelayService.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Application/Services/RelayService.h), [`RelayService.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Application/Services/RelayService.cpp)):
+- `RelayService` ([`RelayService.h`](src/Application/Services/RelayService.h), [`RelayService.cpp`](src/Application/Services/RelayService.cpp)):
   - `attachConfigRepository()`
   - `initWithStartupConfig()`
   - `flushDeferredSave()`
@@ -133,16 +133,16 @@ The firmware combines high-frequency GPS positioning (`TinyGPSPlus`), 6-axis ine
   - `setStartupMode()`, `getStartupMode()`
   - `onRelayHardwareTransition()`
   - `setSpeedSafeCutoffConfig()`, `requestSpeedSafeCutoff()`, `evaluatePendingSpeedSafeCutoff()` (`GTDOS` / `GTGDO` speed-safe immobilizer relay cutoff deferral when vehicle GNSS speed `> safeCutoffSpeedKmh_`).
-- `AccidentAlgorithm` ([`AccidentAlgorithm.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Application/AccidentAlgorithm.cpp)):
+- `AccidentAlgorithm` ([`AccidentAlgorithm.cpp`](src/Application/AccidentAlgorithm.cpp)):
   - Added 3-axis `peak_g`, `lateral_g`, and `harsh_cornering_detected` (`GTHBM` lateral cornering evaluation).
-- `TimerSchedulerService` ([`TimerSchedulerService.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Application/Services/TimerSchedulerService.h), [`TimerSchedulerService.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Application/Services/TimerSchedulerService.cpp)):
+- `TimerSchedulerService` ([`TimerSchedulerService.h`](src/Application/Services/TimerSchedulerService.h), [`TimerSchedulerService.cpp`](src/Application/Services/TimerSchedulerService.cpp)):
   - `loadFromStorage()`
   - `saveToStorage()`
   - `upsertTimer()`
   - `clearAllTimers()`
   - `getActiveTimerCount()`
   - `evaluate()`
-- `CryptoUtils` ([`CryptoUtils.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Application/Services/CryptoUtils.h), [`CryptoUtils.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Application/Services/CryptoUtils.cpp)):
+- `CryptoUtils` ([`CryptoUtils.h`](src/Application/Services/CryptoUtils.h), [`CryptoUtils.cpp`](src/Application/Services/CryptoUtils.cpp)):
   - `computeMd5()`
   - `deriveLanKey()`
   - `aes128CbcEncryptPkcs7()`
@@ -151,30 +151,30 @@ The firmware combines high-frequency GPS positioning (`TinyGPSPlus`), 6-axis ine
   - `base64Decode()`
   - `decryptZeroconfPayload()`
   - `encryptZeroconfPayload()`
-- `RelayFirmwareController` ([`RelayFirmwareController.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Application/Controllers/RelayFirmwareController.h), [`RelayFirmwareController.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Application/Controllers/RelayFirmwareController.cpp)):
+- `RelayFirmwareController` ([`RelayFirmwareController.h`](src/Application/Controllers/RelayFirmwareController.h), [`RelayFirmwareController.cpp`](src/Application/Controllers/RelayFirmwareController.cpp)):
   - `setOnLocalStateChangeCallback()`
   - `updateIndicatorForConnectivity()`
   - `processCommand()` extended with support for `gps`, `diagnose_gps`, `startup:<off|on|stay>`, `pulse:<on|off>:<widthMs>`, and `sled:<on|off>`.
 
 ### 3. Infrastructure & Presentation Layers (`src/Infrastructure/`, `src/Presentation/`)
-- `GpioButton` ([`GpioButton.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Button/GpioButton.h), [`GpioButton.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Button/GpioButton.cpp)):
+- `GpioButton` ([`GpioButton.h`](src/Infrastructure/Button/GpioButton.h), [`GpioButton.cpp`](src/Infrastructure/Button/GpioButton.cpp)):
   - `init()`, `update()` with `25 ms` periodic sample tick, `50 ms` debounce filter, and immediate `LongPress` emission at `5,000 ms` while held.
-- `GpioIndicator` ([`GpioIndicator.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Indicator/GpioIndicator.h)):
+- `GpioIndicator` ([`GpioIndicator.h`](src/Infrastructure/Indicator/GpioIndicator.h)):
   - `setSledOnline()`, `isSledOnline()`, `show()`, `update()`.
-- Granular NVS Persistence ([`nvs_config.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Config/nvs_config.h), [`nvs_config.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Config/nvs_config.cpp), [`NvsConfigRepository.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Config/NvsConfigRepository.h)):
+- Granular NVS Persistence ([`nvs_config.h`](src/Infrastructure/Config/nvs_config.h), [`nvs_config.cpp`](src/Infrastructure/Config/nvs_config.cpp), [`NvsConfigRepository.h`](src/Infrastructure/Config/NvsConfigRepository.h)):
   - `saveLastRelayStateNvs()`, `saveStartupModeNvs()`, `savePulseConfigNvs()`, `saveSledOnlineNvs()`, `saveTimersNvs()`, `loadTimersNvs()`.
-- NTP Time Provider ([`NtpTimeProvider.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Time/NtpTimeProvider.h), [`NtpTimeProvider.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Time/NtpTimeProvider.cpp)):
+- NTP Time Provider ([`NtpTimeProvider.h`](src/Infrastructure/Time/NtpTimeProvider.h), [`NtpTimeProvider.cpp`](src/Infrastructure/Time/NtpTimeProvider.cpp)):
   - `epochSeconds()`.
-- Quick Pairing & SoftAP Portals ([`ble_provisioning.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Provisioning/ble_provisioning.h), [`ble_provisioning.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Provisioning/ble_provisioning.cpp), [`WifiApProvisioningPortal.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Provisioning/WifiApProvisioningPortal.h), [`ProvisioningPortals.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Provisioning/ProvisioningPortals.h)):
+- Quick Pairing & SoftAP Portals ([`ble_provisioning.h`](src/Infrastructure/Provisioning/ble_provisioning.h), [`ble_provisioning.cpp`](src/Infrastructure/Provisioning/ble_provisioning.cpp), [`WifiApProvisioningPortal.h`](src/Infrastructure/Provisioning/WifiApProvisioningPortal.h), [`ProvisioningPortals.h`](src/Infrastructure/Provisioning/ProvisioningPortals.h)):
   - `runQuickPairing()`
   - `BleProvisioningPortal::runInteractive()`
   - `WifiApProvisioningPortal::startPortal()`
-  - `runPairingWorkflow()` in [`main.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Presentation/main.cpp).
-- Local LAN Zeroconf Server ([`LanZeroconfServer.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Net/LanZeroconfServer.h), [`LanZeroconfServer.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Net/LanZeroconfServer.cpp)):
+  - `runPairingWorkflow()` in [`main.cpp`](src/Presentation/main.cpp).
+- Local LAN Zeroconf Server ([`LanZeroconfServer.h`](src/Infrastructure/Net/LanZeroconfServer.h), [`LanZeroconfServer.cpp`](src/Infrastructure/Net/LanZeroconfServer.cpp)):
   - `loop()`, `notifyMdnsStateChange()`, `startServer()`, `stopServer()`, `registerEndpoint()`, `dispatchZeroconf()`.
-- `Sim7000Modem` ([`Sim7000Modem.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Modem/Sim7000Modem.h), [`Sim7000Modem.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Modem/Sim7000Modem.cpp)):
+- `Sim7000Modem` ([`Sim7000Modem.h`](src/Infrastructure/Modem/Sim7000Modem.h), [`Sim7000Modem.cpp`](src/Infrastructure/Modem/Sim7000Modem.cpp)):
   - `autoResolveCarrierApn()` (MCC/MNC IMSI carrier APN lookup), `pollCellularLbs()` / `applyLbsToCachedLocation()` (LTE-M/NB-IoT/GSM Cell ID `mcc`/`mnc`/`lac`/`cellId` via `AT+CPSI?` and `+CEREG=2`/`+CGREG=2`/`+CREG=2` plus base-station coordinate fallback via `AT+CLBS=1,1` and `AT+CIPGSMLOC=1,1`), `recoverUnresponsiveModem()` (`PWRKEY` auto-recovery with `300 s` cooldown and OTA suppression when `AT+CGNSINF` or background probes stall), `applyDriftAndTowFilter()` (`GTRDF` static coordinate pinning + `GTTOW` parked tow alarm with `+20 m` exit hysteresis: `100 m` set / `< 80 m` clear), and `pollCellularHealth()` (`GTJDC` RF jamming + `GTRMD` roaming detection).
-- Boot Diagnostics, Watchdog & Offline Store-and-Forward ([`EspSystemControl.h`](file:///c:/Users/Jorge/Desktop/Plataforma%20de%20IoT/References/Dispositivos/GPS-ESP32/src/Infrastructure/System/EspSystemControl.h), [`Mqttv5Transport.cpp`](file:///c:/Users/Jorge/Desktop/Plataforma%20de%20IoT/References/Dispositivos/GPS-ESP32/src/Infrastructure/Messaging/Mqttv5Transport.cpp), [`mqtt_client.cpp`](file:///c:/Users/Jorge/Desktop/Plataforma%20de%20IoT/References/Dispositivos/GPS-ESP32/src/Infrastructure/Messaging/mqtt_client.cpp)):
+- Boot Diagnostics, Watchdog & Offline Store-and-Forward ([`EspSystemControl.h`](src/Infrastructure/System/EspSystemControl.h), [`Mqttv5Transport.cpp`](src/Infrastructure/Messaging/Mqttv5Transport.cpp), [`mqtt_client.cpp`](src/Infrastructure/Messaging/mqtt_client.cpp)):
   - `EspSystemControl::initBootAndWatchdog()`, `heartbeat()`, `setWatchdogPaused()`, and `markGracefulReboot()` backed by `RTC_NOINIT_ATTR` and a periodic `esp_timer` 2-stage loop supervisor.
   - `Mqttv5Transport` `10`-slot bounded store-and-forward queue (`<= 1536` B, `flushQueue(2)` paced drain) for `events/*`, `event/*`, and `*/report` topics, plus `mqtt.setAutoReconnect(false)` and `mqtt.begin(getActiveNetworkClient(), ...)` active-link socket re-binding.
 
@@ -469,7 +469,7 @@ stateDiagram-v2
 
 ## Local LAN HTTP Control (`/zeroconf/*`) & mDNS
 
-When connected to Wi-Fi, [`LanZeroconfServer`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GPS-ESP32/src/Infrastructure/Net/LanZeroconfServer.h) exposes port **`8081`**, advertises `_iot._tcp.local` (`iot_<ChipID>.local`, TXT `type=gps_relay`, `family=gps_esp32`) over mDNS, and answers local UDP broadcast probes on port **`48899`** (`IOT_DISCOVER`):
+When connected to Wi-Fi, [`LanZeroconfServer`](src/Infrastructure/Net/LanZeroconfServer.h) exposes port **`8081`**, advertises `_iot._tcp.local` (`iot_<ChipID>.local`, TXT `type=gps_relay`, `family=gps_esp32`) over mDNS, and answers local UDP broadcast probes on port **`48899`** (`IOT_DISCOVER`):
 
 | HTTP `:8081` Endpoint | Description |
 |---|---|
