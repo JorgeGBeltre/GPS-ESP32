@@ -17,7 +17,7 @@ void initOTA(const String& deviceId, const String& firmwareVersion) {
                   deviceId.c_str(), firmwareVersion.c_str());
 
     ota.begin(mqtt, deviceId, firmwareVersion);
-    ota.requireSignature(false);
+    ota.requireSignature(true);
 
     ota.onProgress([](int pct, const String& ver) {
         g_otaInProgress = true;

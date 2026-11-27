@@ -695,11 +695,22 @@ void Sim7000Modem::configureGnssAt() {
         apn_ = autoResolveCarrierApn();
     }
     if (!apn_.empty()) {
-        String cgdcont = String("AT+CGDCONT=1,\"IP\",\"") + apn_.c_str() + "\"";
+        auto sanitizeAtParam = [](const std::string& s) -> String {
+            String out;
+            out.reserve(s.size());
+            for (unsigned char c : s) {
+                if (c >= 0x20 && c != 0x7F && c != '"' && c != '\\') {
+                    out += static_cast<char>(c);
+                }
+            }
+            return out;
+        };
+        String safeApn = sanitizeAtParam(apn_);
+        String cgdcont = String("AT+CGDCONT=1,\"IP\",\"") + safeApn + "\"";
         sendATCommand(cgdcont, "OK", 1000);
-        String cstt = String("AT+CSTT=\"") + apn_.c_str() + "\",\"" + apnUser_.c_str() + "\",\"" + apnPass_.c_str() + "\"";
+        String cstt = String("AT+CSTT=\"") + safeApn + "\",\"" + sanitizeAtParam(apnUser_) + "\",\"" + sanitizeAtParam(apnPass_) + "\"";
         sendATCommand(cstt, "OK", 1000);
-        Serial.printf("[SIM7000] APN celular configurado: %s\n", apn_.c_str());
+        Serial.printf("[SIM7000] APN celular configurado: %s\n", safeApn.c_str());
     }
 
     // Energizar alimentación de antena activa GNSS (3.05V en VAUX y GPIO4 en SGPIO)
@@ -1135,10 +1146,21 @@ bool Sim7000Modem::sendSms(const std::string& phoneNumber, const std::string& me
         return false;
     }
 
-    Serial.printf("[GSM] Enviando SMS a %s...\n", phoneNumber.c_str());
+    String safePhone;
+    safePhone.reserve(phoneNumber.size());
+    for (unsigned char c : phoneNumber) {
+        if ((c >= '0' && c <= '9') || c == '+') {
+            safePhone += static_cast<char>(c);
+        }
+    }
+    if (safePhone.length() == 0) {
+        return false;
+    }
+
+    Serial.printf("[GSM] Enviando SMS a %s...\n", safePhone.c_str());
 
     serial_.print("AT+CMGS=\"");
-    serial_.print(phoneNumber.c_str());
+    serial_.print(safePhone.c_str());
     serial_.println("\"");
 
     unsigned long start = millis();
