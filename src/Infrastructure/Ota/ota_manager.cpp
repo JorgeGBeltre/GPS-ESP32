@@ -1,4 +1,5 @@
 #include "Infrastructure/Ota/ota_manager.h"
+#include "Infrastructure/Config/nvs_config.h"
 #include "Infrastructure/Messaging/mqtt_client.h"
 #include "Infrastructure/System/EspSystemControl.h"
 #include "MQTTOTAv5.h"
@@ -17,6 +18,9 @@ void initOTA(const String& deviceId, const String& firmwareVersion) {
                   deviceId.c_str(), firmwareVersion.c_str());
 
     ota.begin(mqtt, deviceId, firmwareVersion);
+    if (config.ota_hmac_key.length() > 0) {
+        ota.setSecurityKey(config.ota_hmac_key.c_str());
+    }
     ota.requireSignature(true);
 
     ota.onProgress([](int pct, const String& ver) {

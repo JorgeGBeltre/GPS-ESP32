@@ -230,6 +230,19 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
             writeError(400);
             return;
         }
+        static char seenIvs[16][36] = {{0}};
+        static size_t seenIvHead = 0;
+        const size_t ivLen = std::strlen(ivB64);
+        if (ivLen == 0 || ivLen >= sizeof(seenIvs[0])) {
+            writeError(400);
+            return;
+        }
+        for (size_t i = 0; i < 16; ++i) {
+            if (seenIvs[i][0] != '\0' && std::strcmp(seenIvs[i], ivB64) == 0) {
+                writeError(409, 409);
+                return;
+            }
+        }
         if (!app::CryptoUtils::decryptZeroconfPayload(devCfg.deviceKey.c_str(), ivB64, dataB64, decryptedJson, sizeof(decryptedJson))) {
             writeError(400);
             return;
@@ -238,6 +251,8 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
             writeError(400);
             return;
         }
+        std::memcpy(seenIvs[seenIvHead], ivB64, ivLen + 1);
+        seenIvHead = (seenIvHead + 1) % 16;
         dataObj = innerDoc.as<JsonVariant>();
     } else if (outerDoc["data"].is<JsonObject>()) {
         dataObj = outerDoc["data"];
@@ -281,6 +296,19 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
         const bool turnOff = (std::strcmp(sw, "off") == 0);
         if (!turnOn && !turnOff) {
             writeError(400);
+            return;
+        }
+        if (turnOff && relays_.isSpeedSafeCutoffEnabled()) {
+            bool deferred = false;
+            relays_.requestSpeedSafeCutoff(relayDeviceId_, 999.0f, now, deferred);
+            telemetry_.publishEvent("LAN_ZEROCONF_SWITCH",
+                                    deferred ? "Corte por HTTP LAN diferido por GTDOS" : "Cambio por HTTP LAN: off",
+                                    deferred ? "on" : "off");
+            if (!deferred) {
+                telemetry_.publishRelayState(relayDeviceId_);
+                notifyMdnsStateChange();
+            }
+            writeError(0);
             return;
         }
         relays_.setDesiredState(relayDeviceId_, turnOn);

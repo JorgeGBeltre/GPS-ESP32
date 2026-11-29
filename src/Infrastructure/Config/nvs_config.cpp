@@ -36,16 +36,18 @@ static String getDefaultChipId() {
     return String(buf);
 }
 
-// Genera una clave criptográfica de hardware única y permanente para el dispositivo (devicekey)
+// Genera una clave criptográfica aleatoria CSPRNG única para el dispositivo (devicekey) y la persiste en NVS
 static String getDefaultDeviceKey() {
-    uint64_t mac = ESP.getEfuseMac();
+    uint8_t rnd[16] = {0};
+    esp_fill_random(rnd, sizeof(rnd));
+    rnd[6] = (rnd[6] & 0x0F) | 0x40; // UUID v4
+    rnd[8] = (rnd[8] & 0x3F) | 0x80; // RFC 4122 variant
     char buf[37];
-    snprintf(buf, sizeof(buf), "%08X-%04X-4%03X-%04X-%012llX",
-             (uint32_t)(mac & 0xFFFFFFFF),
-             (uint16_t)((mac >> 32) & 0xFFFF),
-             (uint16_t)((mac >> 16) & 0x0FFF),
-             (uint16_t)(((mac >> 48) & 0x3FFF) | 0x8000),
-             (unsigned long long)(mac ^ 0x5A5A5A5A5A5AULL));
+    snprintf(buf, sizeof(buf),
+             "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+             rnd[0], rnd[1], rnd[2], rnd[3],
+             rnd[4], rnd[5], rnd[6], rnd[7],
+             rnd[8], rnd[9], rnd[10], rnd[11], rnd[12], rnd[13], rnd[14], rnd[15]);
     return String(buf);
 }
 
@@ -60,6 +62,9 @@ void initConfig(const char* defaultDeviceId) {
     }
     if (config.device_key.length() == 0) {
         config.device_key = getDefaultDeviceKey();
+        preferences.begin("relay-config", false);
+        preferences.putString("device_key", config.device_key);
+        preferences.end();
     }
 }
 

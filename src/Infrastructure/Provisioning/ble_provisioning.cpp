@@ -80,7 +80,7 @@ static void buildBleStateJson(String& out) {
     idDoc["channel_count"]          = 1;
     idDoc["device_id"]              = config.device_id;
     idDoc["chip_id"]                = config.device_id;
-    idDoc["device_key"]             = config.device_key;
+    idDoc["device_key"]             = isAccountBound() ? "" : config.device_key;
     idDoc["mac"]                    = WiFi.macAddress();
     idDoc["version"]                = FIRMWARE_VERSION;
     idDoc["config_state"]           = resolveDeviceConfigState(wifiConn, cellConn, false);
@@ -494,28 +494,13 @@ QuickPairingResult runQuickPairing(unsigned long timeoutMs,
         indicator->show(relay::domain::IndicatorStatus::QuickPairing);
     }
 
-    if (config.device_id.length() == 0) {
-        uint64_t chipId = ESP.getEfuseMac();
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%04X%08X", (uint16_t)(chipId >> 32), (uint32_t)chipId);
-        config.device_id = String(buf);
+    if (config.device_id.length() == 0 || config.device_key.length() == 0) {
+        initConfig();
     }
 
-    if (config.device_key.length() == 0) {
-        uint64_t mac = ESP.getEfuseMac();
-        char buf[37];
-        snprintf(buf, sizeof(buf), "%08X-%04X-4%03X-%04X-%012llX",
-                 (uint32_t)(mac & 0xFFFFFFFF),
-                 (uint16_t)((mac >> 32) & 0xFFFF),
-                 (uint16_t)((mac >> 16) & 0x0FFF),
-                 (uint16_t)(((mac >> 48) & 0x3FFF) | 0x8000),
-                 (unsigned long long)(mac ^ 0x5A5A5A5A5A5AULL));
-        config.device_key = String(buf);
-    }
-
-    // 1. Activar SmartConfig (ESP-Touch / AirKiss) en paralelo solo si Wi-Fi no está ya conectado
+    // 1. Activar SmartConfig (ESP-Touch / AirKiss) en paralelo solo si Wi-Fi no está ya conectado ni vinculado
     const bool alreadyWifiConn = (WiFi.status() == WL_CONNECTED);
-    if (!alreadyWifiConn) {
+    if (!alreadyWifiConn && !isAccountBound()) {
         WiFi.mode(WIFI_STA);
         WiFi.beginSmartConfig();
     }
@@ -570,7 +555,7 @@ QuickPairingResult runQuickPairing(unsigned long timeoutMs,
     mkChar(CHAR_WIFISSID_UUID,  &config.wifi_ssid, false);
     mkChar(CHAR_WIFIPASS_UUID,  &config.wifi_pass, true);
     mkChar(CHAR_BROKER_UUID,    &config.mqtt_broker, false);
-    mkChar(CHAR_MQTTUSER_UUID,  &config.mqtt_user, false);
+    mkChar(CHAR_MQTTUSER_UUID,  &config.mqtt_user, true);
     mkChar(CHAR_MQTTPASS_UUID,  &config.mqtt_pass, true);
     mkChar(CHAR_OTAKEY_UUID,    &config.ota_hmac_key, true);
 
@@ -582,7 +567,7 @@ QuickPairingResult runQuickPairing(unsigned long timeoutMs,
     NimBLECharacteristic* devKeyChar = service->createCharacteristic(
         CHAR_DEVKEY_UUID, NIMBLE_PROPERTY::READ);
     devKeyChar->setCallbacks(new DevKeyCallback());
-    devKeyChar->setValue(config.device_key.c_str());
+    devKeyChar->setValue(isAccountBound() ? "" : config.device_key.c_str());
 
     NimBLECharacteristic* bindTokenChar = service->createCharacteristic(
         CHAR_BINDTOKEN_UUID, NIMBLE_PROPERTY::WRITE);

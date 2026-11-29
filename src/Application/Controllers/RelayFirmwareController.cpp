@@ -145,15 +145,17 @@ void RelayFirmwareController::tick() {
     // 2. GPS + Detección de Accidentes + Corte Seguro por Velocidad (GTDOS)
     if (gpsProvider_) {
         gpsProvider_->update();
-        std::string safeCutoffDev;
-        if (relays_.evaluatePendingSpeedSafeCutoff(gpsProvider_->currentSpeedKmph(), now, safeCutoffDev)) {
-            log_.info("[GTDOS] Corte seguro ejecutado al descender la velocidad en " + safeCutoffDev);
-            if (onLocalStateChangeCb_) {
-                onLocalStateChangeCb_();
+        if (gpsProvider_->hasFix()) {
+            std::string safeCutoffDev;
+            if (relays_.evaluatePendingSpeedSafeCutoff(gpsProvider_->currentSpeedKmph(), now, safeCutoffDev)) {
+                log_.info("[GTDOS] Corte seguro ejecutado al descender la velocidad en " + safeCutoffDev);
+                if (onLocalStateChangeCb_) {
+                    onLocalStateChangeCb_();
+                }
+                telemetry_.publishEvent("SPEED_SAFE_CUTOFF_EXECUTED",
+                                        "Corte de relé ejecutado tras descenso a velocidad segura", "off");
+                telemetry_.publishRelayState(safeCutoffDev);
             }
-            telemetry_.publishEvent("SPEED_SAFE_CUTOFF_EXECUTED",
-                                    "Corte de relé ejecutado tras descenso a velocidad segura", "off");
-            telemetry_.publishRelayState(safeCutoffDev);
         }
     }
     if (accidentService_) {
@@ -288,17 +290,19 @@ void RelayFirmwareController::handleIncomingMessage(const std::string& topic, co
             bool turnOn = (payload == "on" || payload == "1" || payload == "true");
             bool turnOff = (payload == "off" || payload == "0" || payload == "false");
             bool doToggle = (payload == "toggle");
+            const float effSpeedKmh = (gpsProvider_ && gpsProvider_->hasFix())
+                ? gpsProvider_->currentSpeedKmph()
+                : (relays_.isSpeedSafeCutoffEnabled() ? 999.0f : 0.0f);
 
             if (turnOn) {
                 relays_.setDesiredState(r.deviceId, true);
                 relays_.applyDesiredState(r.deviceId, now);
-            } else if (turnOff) {
-                float speedKmh = gpsProvider_ ? gpsProvider_->currentSpeedKmph() : 0.0f;
+            } else if (turnOff || (doToggle && r.currentState)) {
                 bool deferred = false;
-                relays_.requestSpeedSafeCutoff(r.deviceId, speedKmh, now, deferred);
+                relays_.requestSpeedSafeCutoff(r.deviceId, effSpeedKmh, now, deferred);
                 if (deferred) {
                     telemetry_.publishEvent("SPEED_SAFE_CUTOFF_DEFERRED",
-                                            "Corte diferido hasta velocidad <= limite seguro (GTDOS)", "on");
+                                            "Corte diferido hasta fijacion GNSS y velocidad <= limite seguro (GTDOS)", "on");
                     return;
                 }
             } else if (doToggle) {
@@ -316,21 +320,40 @@ void RelayFirmwareController::handleIncomingMessage(const std::string& topic, co
             return;
         } else if (topic == stateTopic) {
             bool serverState = (payload == "on" || payload == "1" || payload == "true");
+            const float effSpeedKmh = (gpsProvider_ && gpsProvider_->hasFix())
+                ? gpsProvider_->currentSpeedKmph()
+                : (relays_.isSpeedSafeCutoffEnabled() ? 999.0f : 0.0f);
 
             if (!relays_.isInitialSyncCompleted()) {
                 relays_.setInitialSyncCompleted(true);
                 if (relays_.getStartupMode() != domain::StartupMode::Stay) {
-                    relays_.setDesiredState(r.deviceId, serverState);
-                    relays_.applyDesiredState(r.deviceId, now);
+                    if (!serverState && relays_.isSpeedSafeCutoffEnabled()) {
+                        bool deferred = false;
+                        relays_.requestSpeedSafeCutoff(r.deviceId, effSpeedKmh, now, deferred);
+                    } else {
+                        relays_.setDesiredState(r.deviceId, serverState);
+                        relays_.applyDesiredState(r.deviceId, now);
+                    }
                 }
                 const auto* st = relays_.getState(r.deviceId);
                 telemetry_.publishEvent("INITIAL_STATE", "Sincronización inicial completada",
                                         (st && st->currentState) ? "on" : "off");
             } else {
-                relays_.setDesiredState(r.deviceId, serverState);
-                relays_.applyDesiredState(r.deviceId, now);
+                if (!serverState && relays_.isSpeedSafeCutoffEnabled()) {
+                    bool deferred = false;
+                    relays_.requestSpeedSafeCutoff(r.deviceId, effSpeedKmh, now, deferred);
+                    if (deferred) {
+                        telemetry_.publishEvent("SPEED_SAFE_CUTOFF_DEFERRED",
+                                                "Corte desde estado servidor diferido por GTDOS", "on");
+                        return;
+                    }
+                } else {
+                    relays_.setDesiredState(r.deviceId, serverState);
+                    relays_.applyDesiredState(r.deviceId, now);
+                }
+                const auto* st = relays_.getState(r.deviceId);
                 telemetry_.publishEvent("STATE_UPDATE", "Actualización de estado desde servidor",
-                                        serverState ? "on" : "off");
+                                        (st && st->currentState) ? "on" : "off");
             }
 
             if (onLocalStateChangeCb_) {
@@ -351,8 +374,18 @@ void RelayFirmwareController::processCommand(const std::string& cmd) {
     } else if (cmd == "status") {
         telemetry_.publishStatus();
     } else if (cmd == "toggle_all") {
-        telemetry_.publishEvent("RELAY_TOGGLE_ALL", "Todos los relays cambiados de estado");
-        relays_.toggleAll(now);
+        const float effSpeedKmh = (gpsProvider_ && gpsProvider_->hasFix())
+            ? gpsProvider_->currentSpeedKmph()
+            : (relays_.isSpeedSafeCutoffEnabled() ? 999.0f : 0.0f);
+        for (const auto& r : relays_.getAllStates()) {
+            if (r.currentState && relays_.isSpeedSafeCutoffEnabled()) {
+                bool deferred = false;
+                relays_.requestSpeedSafeCutoff(r.deviceId, effSpeedKmh, now, deferred);
+            } else {
+                relays_.toggle(r.deviceId, now);
+            }
+        }
+        telemetry_.publishEvent("RELAY_TOGGLE_ALL", "Todos los relays cambiados de estado (respetando GTDOS)");
         if (onLocalStateChangeCb_) onLocalStateChangeCb_();
         telemetry_.publishStatus();
         telemetry_.publishAllRelayStates();
@@ -420,13 +453,15 @@ void RelayFirmwareController::processCommand(const std::string& cmd) {
                 break;
             }
         } else if (subcmd == "off" || subcmd == "0" || subcmd == "false") {
+            const float effSpeedKmh = (gpsProvider_ && gpsProvider_->hasFix())
+                ? gpsProvider_->currentSpeedKmph()
+                : (relays_.isSpeedSafeCutoffEnabled() ? 999.0f : 0.0f);
             for (const auto& r : relays_.getAllStates()) {
-                float speedKmh = gpsProvider_ ? gpsProvider_->currentSpeedKmph() : 0.0f;
                 bool deferred = false;
-                relays_.requestSpeedSafeCutoff(r.deviceId, speedKmh, now, deferred);
+                relays_.requestSpeedSafeCutoff(r.deviceId, effSpeedKmh, now, deferred);
                 if (deferred) {
                     telemetry_.publishEvent("SPEED_SAFE_CUTOFF_DEFERRED",
-                                            "Corte diferido hasta velocidad <= limite seguro (GTDOS)", "on");
+                                            "Corte diferido hasta fijacion GNSS y velocidad <= limite seguro (GTDOS)", "on");
                 } else {
                     if (onLocalStateChangeCb_) onLocalStateChangeCb_();
                     telemetry_.publishRelayState(r.deviceId);
@@ -434,8 +469,21 @@ void RelayFirmwareController::processCommand(const std::string& cmd) {
                 break;
             }
         } else if (subcmd == "toggle") {
+            const float effSpeedKmh = (gpsProvider_ && gpsProvider_->hasFix())
+                ? gpsProvider_->currentSpeedKmph()
+                : (relays_.isSpeedSafeCutoffEnabled() ? 999.0f : 0.0f);
             for (const auto& r : relays_.getAllStates()) {
-                relays_.toggle(r.deviceId, now);
+                if (r.currentState && relays_.isSpeedSafeCutoffEnabled()) {
+                    bool deferred = false;
+                    relays_.requestSpeedSafeCutoff(r.deviceId, effSpeedKmh, now, deferred);
+                    if (deferred) {
+                        telemetry_.publishEvent("SPEED_SAFE_CUTOFF_DEFERRED",
+                                                "Corte por toggle diferido por GTDOS", "on");
+                        break;
+                    }
+                } else {
+                    relays_.toggle(r.deviceId, now);
+                }
                 if (onLocalStateChangeCb_) onLocalStateChangeCb_();
                 telemetry_.publishRelayState(r.deviceId);
                 break;

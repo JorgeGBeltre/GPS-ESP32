@@ -2,6 +2,7 @@
 #include "Infrastructure/Config/config.h"
 #include <Arduino.h>
 #include <WiFi.h>
+#include <Wire.h>
 
 #include "Application/Controllers/RelayFirmwareController.h"
 #include "Application/Messaging/MqttTopics.h"
