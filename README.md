@@ -77,7 +77,7 @@ The firmware combines high-frequency GPS positioning (`TinyGPSPlus`), 6-axis ine
 | **Accident & Impact Detection** | Real-time STA/LTA (Short-Term Average / Long-Term Average) ratio algorithm computing dynamic G-force shocks on `MPU6050` (`SDA 21/SCL 22`) to avoid false alarms from road bumps |
 | **Vehicle Rollover Detection** | Continuous roll and pitch angle monitoring via trigonometric accelerometer projection. Immediate alert dispatch if roll or pitch exceeds `60°` |
 | **Driving Dynamics Monitoring** | Real-time detection of harsh acceleration (`> +0.45g`) and harsh braking (`< -0.55g`) with GPS speed cross-validation |
-| **Emergency GSM SMS Dispatch** | Powered by `Sim7000AlertSender` on HardwareSerial1 (`GPIO 26/27`) — automatically sends emergency SMS with Google Maps coordinates and collision metrics to configured SOS contacts |
+| **Emergency GSM SMS Dispatch** | Powered by `Sim7000Modem` on HardwareSerial1 (`GPIO 26/27` / `16/17`) — automatically sends emergency SMS with Google Maps coordinates and collision metrics to configured SOS contacts |
 | **Native MQTT 5.0** | Powered by `ESP32_MQTTv5` — TLS encryption (`WiFiClientSecure`), session resumption, user properties, keep-alive, and JSON Last Will & Testament (LWT) |
 | **Secure OTA Updates** | Powered by `MQTTOTAv5` — chunked binary transfers over MQTT 5.0, SHA-256 HMAC integrity verification, automatic rollback protection, and non-blocking restarts |
 | **Cellular APN & BLE Provisioning** | Powered by `NimBLE-Arduino` — Quick Pairing (`BLE GATT` + `ESP-Touch / AirKiss`) onboarding configuring cellular APN (`apn`, `apn_user`, `apn_pass`), WiFi, emergency SMS, MPU6050 thresholds, and MQTT broker endpoints via mobile app frames or individual GATT characteristics |
@@ -249,7 +249,7 @@ The project is structured in Clean Architecture, engineered for modularity, test
                                             |
 +-------------------------------------------+-------------------------------------------+
 |                                    Infrastructure                                     |
-|  TinyGpsPlusProvider  |  Mpu6050Detector  |  Sim7000AlertSender  |  GpioRelay         |
+|  TinyGpsPlusProvider  |  Mpu6050Detector  |  Sim7000Modem        |  GpioRelay         |
 |  Mqttv5Transport      |  WifiLink         |  ble_provisioning    |  NvsConfigRepository|
 +---------------------------------------------------------------------------------------+
 ```
@@ -274,7 +274,7 @@ The project is structured in Clean Architecture, engineered for modularity, test
    - Implements concrete domain interfaces using hardware drivers and external libraries:
      - `Gps`: `TinyGpsPlusProvider` (HardwareSerial2 on `RX=16, TX=17`).
      - `Sensors`: `Mpu6050Detector` (I2C Wire on `SDA=21, SCL=22`).
-     - `Gsm`: `Sim7000AlertSender` (HardwareSerial1 on `RX=26, TX=27`).
+     - `Modem`: `Sim7000Modem` (GNSS + LTE + SMS Alert Dispatch).
      - `Actuators`: `GpioRelay` (`GPIO 4` pin control).
      - `Button`: `GpioButton` (non-blocking debouncing and long press detector on `GPIO 0`).
      - `Config`: `BoardConfig.h` (pin mapping), `config.h` (defaults), `nvs_config.h`/`cpp` (NVS Preferences persistence with APN support), and `NvsConfigRepository.h`.
@@ -368,9 +368,6 @@ GPS_Esp32/
     │   ├── Gps/
     │   │   ├── TinyGpsPlusProvider.h
     │   │   └── TinyGpsPlusProvider.cpp
-    │   ├── Gsm/
-    │   │   ├── Sim7000AlertSender.h
-    │   │   └── Sim7000AlertSender.cpp
     │   ├── Indicator/
     │   │   └── GpioIndicator.h
     │   ├── Logging/
@@ -529,7 +526,7 @@ GPS telemetry packets are streamed periodically (default: every 10 seconds, or i
 
 ## Emergency GSM / Cellular SMS Alerting
 
-In severe road incidents, WiFi connectivity may be unavailable. The `Sim7000AlertSender` provides a critical hardware redundancy link:
+In severe road incidents, WiFi connectivity may be unavailable. The `Sim7000Modem` provides a critical hardware redundancy link:
 1. **Trigger**: When an `IMPACT` or `ROLLOVER` event occurs, the `AccidentService` dispatches an alert payload to the cellular modem via AT commands.
 2. **Message Content**: Generates an emergency SOS SMS formatted with:
    - Alert type (`CRASH / IMPACT` or `VEHICLE ROLLOVER`)

@@ -15,6 +15,11 @@ public:
     virtual float currentSpeedKmph() = 0;
     virtual int getSatellites() = 0;
     virtual bool hasFix() = 0;
+    virtual bool hasConfirmedGnssFix() {
+        GpsLocation loc{};
+        readData(loc);
+        return loc.isValid && !loc.isLbsFallback;
+    }
     virtual void diagnose() = 0;
     virtual uint16_t modemRecoveries() const { return 0; }
 };

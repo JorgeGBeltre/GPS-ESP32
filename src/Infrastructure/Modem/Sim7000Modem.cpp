@@ -1046,7 +1046,7 @@ void Sim7000Modem::readData(domain::GpsLocation& out) {
 
 float Sim7000Modem::currentSpeedKmph() {
     if (nmeaMode_) syncFromNmea();
-    return cachedLocation_.isValid ? cachedLocation_.speed : 0.0f;
+    return (cachedLocation_.isValid && !cachedLocation_.isLbsFallback) ? cachedLocation_.speed : 0.0f;
 }
 
 int Sim7000Modem::getSatellites() {
@@ -1056,7 +1056,12 @@ int Sim7000Modem::getSatellites() {
 
 bool Sim7000Modem::hasFix() {
     if (nmeaMode_) syncFromNmea();
-    return cachedLocation_.isValid;
+    return cachedLocation_.isValid && !cachedLocation_.isLbsFallback;
+}
+
+bool Sim7000Modem::hasConfirmedGnssFix() {
+    if (nmeaMode_) syncFromNmea();
+    return cachedLocation_.isValid && !cachedLocation_.isLbsFallback && cachedLocation_.satellites >= 3;
 }
 
 void Sim7000Modem::diagnose() {

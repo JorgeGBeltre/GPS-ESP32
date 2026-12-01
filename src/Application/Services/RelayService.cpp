@@ -209,12 +209,20 @@ bool RelayService::configurePulse(bool enabled, uint32_t widthMs, unsigned long 
     return true;
 }
 
-bool RelayService::updatePulseTimer(unsigned long nowMs, std::string& outExpiredDeviceId) {
+bool RelayService::updatePulseTimer(unsigned long nowMs, std::string& outExpiredDeviceId, float currentSpeedKmph) {
     if (!pulseEnabled_ || !pulseArmed_) {
         return false;
     }
     if ((nowMs - pulseStartMs_) >= pulseWidthMs_) {
         pulseArmed_ = false;
+        if (speedSafeCutoffEnabled_) {
+            bool deferred = false;
+            const bool executed = requestSpeedSafeCutoff(pulseTargetDeviceId_, currentSpeedKmph, nowMs, deferred);
+            if (!deferred) {
+                outExpiredDeviceId = pulseTargetDeviceId_;
+            }
+            return executed;
+        }
         outExpiredDeviceId = pulseTargetDeviceId_;
         setDesiredState(pulseTargetDeviceId_, false);
         return applyDesiredState(pulseTargetDeviceId_, nowMs);

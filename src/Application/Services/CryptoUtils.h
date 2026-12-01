@@ -14,7 +14,26 @@ namespace relay::app {
 class CryptoUtils {
 public:
     static void computeMd5(const uint8_t* data, size_t len, uint8_t outDigest[16]);
+    static void computeSha256(const uint8_t* data, size_t len, uint8_t outDigest[32]);
+    static void computeHmacSha256(const uint8_t* key, size_t keyLen,
+                                  const uint8_t* data, size_t dataLen,
+                                  uint8_t outMac[32]);
     static void deriveLanKey(const char* deviceKey, uint8_t outKey[16]);
+    static void deriveLanMacKey(const char* deviceKey, uint8_t outMacKey[32]);
+
+    static bool computeZeroconfSigHex(const char* deviceKey,
+                                      const char* uri,
+                                      const char* sequenceStr,
+                                      const char* ivBase64,
+                                      const char* dataBase64,
+                                      char outHex[65]);
+
+    static bool verifyZeroconfHmac(const char* deviceKey,
+                                   const char* uri,
+                                   const char* sequenceStr,
+                                   const char* ivBase64,
+                                   const char* dataBase64,
+                                   const char* providedSigHex);
 
     static size_t aes128CbcEncryptPkcs7(const uint8_t key[16],
                                         const uint8_t iv[16],

@@ -210,6 +210,7 @@ void setup() {
   static infra::LanZeroconfServer lanServer{
       relayService, telemetry,      timerScheduler, g_indicator,
       g_configRepo, activeDeviceId, deviceId1,      LAN_HTTP_PORT};
+  lanServer.setGpsProvider(&g_sim7000);
   lanServer.setUnlinkCallback(executeFactoryUnlinkToQuickPairing);
   g_lanServer = &lanServer;
 

@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 #include <ESPmDNS.h>
 #include <WiFi.h>
+#include <esp_system.h>
 #include <cstdio>
 #include <cstring>
 
@@ -30,10 +31,31 @@ LanZeroconfServer::LanZeroconfServer(app::RelayService& relays,
       port_(port),
       server_(port) {}
 
+bool LanZeroconfServer::hasSeenRawIv(const uint8_t iv[16]) const {
+    for (size_t i = 0; i < seenRawIvCount_; ++i) {
+        uint8_t diff = 0;
+        for (size_t b = 0; b < 16; ++b) {
+            diff |= static_cast<uint8_t>(seenRawIvs_[i][b] ^ iv[b]);
+        }
+        if (diff == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void LanZeroconfServer::recordRawIv(const uint8_t iv[16]) {
+    std::memcpy(seenRawIvs_[seenRawIvWriteIdx_], iv, 16);
+    seenRawIvWriteIdx_ = (seenRawIvWriteIdx_ + 1) % kSeenIvRingSize;
+    if (seenRawIvCount_ < kSeenIvRingSize) {
+        ++seenRawIvCount_;
+    }
+}
+
 void LanZeroconfServer::registerEndpoint(const char* uri) {
     server_.on(uri, HTTP_POST, [this, uri]() {
         String body = server_.arg("plain");
-        char responseBuf[896] = {0};
+        char responseBuf[1024] = {0};
         int httpStatus = 200;
         dispatchZeroconf(uri, body, responseBuf, sizeof(responseBuf), httpStatus);
         server_.send(httpStatus, "application/json", responseBuf);
@@ -171,7 +193,7 @@ void LanZeroconfServer::notifyMdnsStateChange() {
     configRepo_.load(devCfg);
     if (!devCfg.deviceKey.empty()) {
         uint8_t rawIv[16] = {0};
-        std::snprintf(reinterpret_cast<char*>(rawIv), sizeof(rawIv), "%015u", sequence_);
+        esp_fill_random(rawIv, sizeof(rawIv));
         char ivB64[32] = {0};
         app::CryptoUtils::base64Encode(rawIv, 16, ivB64, sizeof(ivB64));
         char dataB64[360] = {0};
@@ -196,20 +218,20 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
                       sequence_, sequence_, errCode);
     };
 
-    if (rawBody.length() == 0 || rawBody.length() > 1024) {
+    if (rawBody.length() == 0 || rawBody.length() > 2048) {
         writeError(400);
         return;
     }
 
-    StaticJsonDocument<768> outerDoc;
+    StaticJsonDocument<1536> outerDoc;
     if (deserializeJson(outerDoc, rawBody) != DeserializationError::Ok) {
         writeError(400);
         return;
     }
 
     bool isEncrypted = outerDoc["encrypt"].as<bool>();
-    char decryptedJson[512] = {0};
-    StaticJsonDocument<512> innerDoc;
+    char decryptedJson[768] = {0};
+    StaticJsonDocument<768> innerDoc;
     JsonVariant dataObj;
 
     domain::DeviceConfig devCfg;
@@ -218,7 +240,7 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
     const bool isPublicReadUri =
         std::strcmp(uri, "/zeroconf/info") == 0 ||
         std::strcmp(uri, "/zeroconf/signal_strength") == 0;
-    if (isAccountBound() && !isEncrypted && !isPublicReadUri) {
+    if ((isAccountBound() || !devCfg.deviceKey.empty()) && !isEncrypted && !isPublicReadUri) {
         writeError(401, 401);
         return;
     }
@@ -226,22 +248,28 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
     if (isEncrypted) {
         const char* ivB64 = outerDoc["iv"];
         const char* dataB64 = outerDoc["data"];
+        const char* sigHex = outerDoc["sig"];
+        String seqVal = outerDoc["sequence"].is<const char*>()
+                            ? String(outerDoc["sequence"].as<const char*>())
+                            : (outerDoc.containsKey("sequence") ? String(outerDoc["sequence"].as<uint32_t>()) : String(""));
+        seqVal.trim();
         if (!ivB64 || !dataB64 || devCfg.deviceKey.empty()) {
             writeError(400);
             return;
         }
-        static char seenIvs[16][36] = {{0}};
-        static size_t seenIvHead = 0;
-        const size_t ivLen = std::strlen(ivB64);
-        if (ivLen == 0 || ivLen >= sizeof(seenIvs[0])) {
+        if (!sigHex || !app::CryptoUtils::verifyZeroconfHmac(
+                devCfg.deviceKey.c_str(), uri, seqVal.c_str(), ivB64, dataB64, sigHex)) {
+            writeError(401, 401);
+            return;
+        }
+        uint8_t decodedIv[24] = {0};
+        if (app::CryptoUtils::base64Decode(ivB64, decodedIv, sizeof(decodedIv)) != 16) {
             writeError(400);
             return;
         }
-        for (size_t i = 0; i < 16; ++i) {
-            if (seenIvs[i][0] != '\0' && std::strcmp(seenIvs[i], ivB64) == 0) {
-                writeError(409, 409);
-                return;
-            }
+        if (hasSeenRawIv(decodedIv)) {
+            writeError(409, 409);
+            return;
         }
         if (!app::CryptoUtils::decryptZeroconfPayload(devCfg.deviceKey.c_str(), ivB64, dataB64, decryptedJson, sizeof(decryptedJson))) {
             writeError(400);
@@ -251,8 +279,7 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
             writeError(400);
             return;
         }
-        std::memcpy(seenIvs[seenIvHead], ivB64, ivLen + 1);
-        seenIvHead = (seenIvHead + 1) % 16;
+        recordRawIv(decodedIv);
         dataObj = innerDoc.as<JsonVariant>();
     } else if (outerDoc["data"].is<JsonObject>()) {
         dataObj = outerDoc["data"];
@@ -299,8 +326,11 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
             return;
         }
         if (turnOff && relays_.isSpeedSafeCutoffEnabled()) {
+            const float effSpeedKmh = (gpsProvider_ && gpsProvider_->hasConfirmedGnssFix())
+                ? gpsProvider_->currentSpeedKmph()
+                : 999.0f;
             bool deferred = false;
-            relays_.requestSpeedSafeCutoff(relayDeviceId_, 999.0f, now, deferred);
+            relays_.requestSpeedSafeCutoff(relayDeviceId_, effSpeedKmh, now, deferred);
             telemetry_.publishEvent("LAN_ZEROCONF_SWITCH",
                                     deferred ? "Corte por HTTP LAN diferido por GTDOS" : "Cambio por HTTP LAN: off",
                                     deferred ? "on" : "off");
@@ -379,6 +409,9 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
         const bool adoptReady = (std::strcmp(credMode, "adopt_only") == 0);
         const char* effectiveApn = !devCfg.apn.empty() ? devCfg.apn.c_str() : getCellularResolvedApn();
 
+        const char* publicEmergencyPhone =
+            (isAccountBound() && !isEncrypted) ? "" : devCfg.emergencyPhone.c_str();
+
         std::snprintf(
             respBuf, respBufSize,
             "{\"sequence\":\"%u\",\"seq\":%u,\"error\":0,\"data\":{"
@@ -406,13 +439,14 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
             relays_.getPulseWidthMs(),
             indicator_.isSledOnline() ? "on" : "off",
             effectiveApn ? effectiveApn : "",
-            devCfg.emergencyPhone.c_str(),
+            publicEmergencyPhone,
             FIRMWARE_VERSION,
             (int)WiFi.RSSI());
         return;
     }
 
     if (std::strcmp(uri, "/zeroconf/wifi") == 0 || std::strcmp(uri, "/zeroconf/config") == 0) {
+        const bool alreadyBound = isAccountBound() || devCfg.accountBound;
         const char* ssid = dataObj["ssid"] | dataObj["wifi_ssid"];
         if (std::strcmp(uri, "/zeroconf/wifi") == 0 && (!ssid || std::strlen(ssid) == 0 || std::strlen(ssid) > 32)) {
             writeError(400);
@@ -435,30 +469,62 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
             if (std::strlen(ph) > 0) devCfg.emergencyPhone = ph;
         }
         if (dataObj.containsKey("sensitivity")) {
-            devCfg.accidentSensitivity = dataObj["sensitivity"].as<int>();
+            int sens = dataObj["sensitivity"].as<int>();
+            if (sens >= 100 && sens <= 32000) devCfg.accidentSensitivity = sens;
         }
         if (dataObj.containsKey("rollover_angle")) {
-            devCfg.rolloverAngleDeg = dataObj["rollover_angle"].as<int>();
+            int ang = dataObj["rollover_angle"].as<int>();
+            if (ang >= 15 && ang <= 90) devCfg.rolloverAngleDeg = ang;
         }
-        if (const char* brk = dataObj["mqtt_broker"] | (dataObj["serverName"] | dataObj["server"])) {
-            if (std::strlen(brk) > 0) devCfg.mqttBroker = brk;
+
+        const char* incomingBrk = dataObj["mqtt_broker"] | (dataObj["serverName"] | dataObj["server"]);
+        const char* incomingUsr = dataObj["mqtt_user"] | (dataObj["apikey"] | dataObj["account"]);
+        const char* incomingTok = dataObj["bind_token"] | dataObj["token"];
+        const char* incomingOtaKey = dataObj["ota_hmac_key"] | dataObj["ota_key"];
+        const bool attemptsCredentialChange =
+            (incomingBrk && std::strlen(incomingBrk) > 0 && devCfg.mqttBroker != incomingBrk) ||
+            (incomingUsr && std::strlen(incomingUsr) > 0 && devCfg.mqttUser != incomingUsr) ||
+            (dataObj.containsKey("mqtt_pass") && std::strlen(dataObj["mqtt_pass"] | "") > 0) ||
+            (incomingTok && std::strlen(incomingTok) > 0) ||
+            (incomingOtaKey && std::strlen(incomingOtaKey) > 0 && !devCfg.otaHmacKey.empty() && devCfg.otaHmacKey != incomingOtaKey);
+
+        if (alreadyBound && attemptsCredentialChange) {
+            writeError(403, 403);
+            return;
         }
-        if (dataObj.containsKey("mqtt_port") || dataObj.containsKey("port")) {
-            int p = dataObj["mqtt_port"] | (dataObj["port"] | 0);
-            if (p > 0 && p <= 65535) devCfg.mqttPort = p;
-        }
-        if (const char* usr = dataObj["mqtt_user"] | (dataObj["apikey"] | dataObj["account"])) {
-            if (std::strlen(usr) > 0) {
-                devCfg.mqttUser = usr;
-                devCfg.accountBound = true;
+
+        bool hasBrokerBundle = false;
+        if (!alreadyBound) {
+            if (incomingBrk && std::strlen(incomingBrk) > 0) {
+                devCfg.mqttBroker = incomingBrk;
+                hasBrokerBundle = true;
+            }
+            if (incomingUsr && std::strlen(incomingUsr) > 0) {
+                devCfg.mqttUser = incomingUsr;
+                hasBrokerBundle = true;
+            }
+            if (const char* mp = dataObj["mqtt_pass"]) {
+                devCfg.mqttPass = mp;
+            }
+            if (incomingTok && std::strlen(incomingTok) > 0) {
+                devCfg.bindToken = incomingTok;
+                hasBrokerBundle = true;
             }
         }
-        if (const char* mp = dataObj["mqtt_pass"]) {
-            devCfg.mqttPass = mp;
+        if (incomingOtaKey && std::strlen(incomingOtaKey) > 0 && (!alreadyBound || devCfg.otaHmacKey.empty())) {
+            devCfg.otaHmacKey = incomingOtaKey;
         }
-        if (const char* tok = dataObj["bind_token"] | dataObj["token"]) {
-            devCfg.bindToken = tok;
-            if (std::strlen(tok) > 0) devCfg.accountBound = true;
+
+        if (dataObj.containsKey("mqtt_port") || dataObj.containsKey("port")) {
+            int p = dataObj["mqtt_port"] | (dataObj["port"] | 0);
+            if (p <= 0 || p > 65535 || ((alreadyBound || hasBrokerBundle) && p == 1883)) {
+                writeError(400);
+                return;
+            }
+            devCfg.mqttPort = p;
+        }
+        if (hasBrokerBundle) {
+            devCfg.accountBound = true;
         }
         configRepo_.save(devCfg);
         writeError(0);

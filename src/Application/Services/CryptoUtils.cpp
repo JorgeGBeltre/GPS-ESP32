@@ -27,6 +27,121 @@ inline uint32_t rotl32(uint32_t x, uint8_t n) {
     return (x << n) | (x >> (32 - n));
 }
 
+inline uint32_t rotr32(uint32_t x, uint8_t n) {
+    return (x >> n) | (x << (32 - n));
+}
+
+constexpr uint32_t SHA256_K[64] = {
+    0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU, 0x59f111f1U, 0x923f82a4U, 0xab1c5ed5U,
+    0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U, 0x72be5d74U, 0x80deb1feU, 0x9bdc06a7U, 0xc19bf174U,
+    0xe49b69c1U, 0xefbe4786U, 0x0fc19dc6U, 0x240ca1ccU, 0x2de92c6fU, 0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU,
+    0x983e5152U, 0xa831c66dU, 0xb00327c8U, 0xbf597fc7U, 0xc6e00bf3U, 0xd5a79147U, 0x06ca6351U, 0x14292967U,
+    0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU, 0x53380d13U, 0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U,
+    0xa2bfe8a1U, 0xa81a664bU, 0xc24b8b70U, 0xc76c51a3U, 0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U,
+    0x19a4c116U, 0x1e376c08U, 0x2748774cU, 0x34b0bcb5U, 0x391c0cb3U, 0x4ed8aa4aU, 0x5b9cca4fU, 0x682e6ff3U,
+    0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U, 0x90befffaU, 0xa4506cebU, 0xbef9a3f7U, 0xc67178f2U
+};
+
+struct Sha256State {
+    uint32_t h[8];
+    uint8_t block[64];
+    size_t blockLen;
+    uint64_t totalBits;
+};
+
+void sha256Init(Sha256State& st) {
+    st.h[0] = 0x6a09e667U; st.h[1] = 0xbb67ae85U; st.h[2] = 0x3c6ef372U; st.h[3] = 0xa54ff53aU;
+    st.h[4] = 0x510e527fU; st.h[5] = 0x9b05688cU; st.h[6] = 0x1f83d9abU; st.h[7] = 0x5be0cd19U;
+    st.blockLen = 0;
+    st.totalBits = 0;
+}
+
+void sha256Transform(Sha256State& st, const uint8_t block[64]) {
+    uint32_t w[64];
+    for (size_t i = 0; i < 16; ++i) {
+        w[i] = (static_cast<uint32_t>(block[i * 4]) << 24) |
+               (static_cast<uint32_t>(block[i * 4 + 1]) << 16) |
+               (static_cast<uint32_t>(block[i * 4 + 2]) << 8) |
+               static_cast<uint32_t>(block[i * 4 + 3]);
+    }
+    for (size_t i = 16; i < 64; ++i) {
+        const uint32_t s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        const uint32_t s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    uint32_t a = st.h[0], b = st.h[1], c = st.h[2], d = st.h[3];
+    uint32_t e = st.h[4], f = st.h[5], g = st.h[6], h = st.h[7];
+    for (size_t i = 0; i < 64; ++i) {
+        const uint32_t S1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
+        const uint32_t ch = (e & f) ^ ((~e) & g);
+        const uint32_t temp1 = h + S1 + ch + SHA256_K[i] + w[i];
+        const uint32_t S0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
+        const uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+        const uint32_t temp2 = S0 + maj;
+        h = g; g = f; f = e; e = d + temp1;
+        d = c; c = b; b = a; a = temp1 + temp2;
+    }
+    st.h[0] += a; st.h[1] += b; st.h[2] += c; st.h[3] += d;
+    st.h[4] += e; st.h[5] += f; st.h[6] += g; st.h[7] += h;
+}
+
+void sha256Update(Sha256State& st, const uint8_t* data, size_t len) {
+    if (!data || len == 0) return;
+    st.totalBits += static_cast<uint64_t>(len) * 8ULL;
+    size_t i = 0;
+    if (st.blockLen > 0) {
+        while (i < len && st.blockLen < 64) {
+            st.block[st.blockLen++] = data[i++];
+        }
+        if (st.blockLen == 64) {
+            sha256Transform(st, st.block);
+            st.blockLen = 0;
+        }
+    }
+    while (i + 64 <= len) {
+        sha256Transform(st, data + i);
+        i += 64;
+    }
+    while (i < len) {
+        st.block[st.blockLen++] = data[i++];
+    }
+}
+
+void sha256Final(Sha256State& st, uint8_t outDigest[32]) {
+    st.block[st.blockLen++] = 0x80U;
+    if (st.blockLen > 56) {
+        while (st.blockLen < 64) st.block[st.blockLen++] = 0;
+        sha256Transform(st, st.block);
+        st.blockLen = 0;
+    }
+    while (st.blockLen < 56) st.block[st.blockLen++] = 0;
+    for (size_t i = 0; i < 8; ++i) {
+        st.block[56 + i] = static_cast<uint8_t>((st.totalBits >> ((7 - i) * 8)) & 0xFFU);
+    }
+    sha256Transform(st, st.block);
+    for (size_t i = 0; i < 8; ++i) {
+        outDigest[i * 4 + 0] = static_cast<uint8_t>((st.h[i] >> 24) & 0xFFU);
+        outDigest[i * 4 + 1] = static_cast<uint8_t>((st.h[i] >> 16) & 0xFFU);
+        outDigest[i * 4 + 2] = static_cast<uint8_t>((st.h[i] >> 8) & 0xFFU);
+        outDigest[i * 4 + 3] = static_cast<uint8_t>(st.h[i] & 0xFFU);
+    }
+}
+
+void trimBounds(const char* s, const char*& outStart, size_t& outLen) {
+    if (!s) {
+        outStart = "";
+        outLen = 0;
+        return;
+    }
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') ++s;
+    size_t len = std::strlen(s);
+    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '\t' || s[len - 1] == '\r' || s[len - 1] == '\n')) {
+        --len;
+    }
+    outStart = s;
+    outLen = len;
+}
+
 constexpr uint8_t SBOX[256] = {
     0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
     0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
@@ -230,7 +345,181 @@ void CryptoUtils::deriveLanKey(const char* deviceKey, uint8_t outKey[16]) {
         std::memset(outKey, 0, 16);
         return;
     }
-    computeMd5(reinterpret_cast<const uint8_t*>(deviceKey), std::strlen(deviceKey), outKey);
+    const char* start = nullptr;
+    size_t len = 0;
+    trimBounds(deviceKey, start, len);
+    computeMd5(reinterpret_cast<const uint8_t*>(start), len, outKey);
+}
+
+void CryptoUtils::computeSha256(const uint8_t* data, size_t len, uint8_t outDigest[32]) {
+    Sha256State st;
+    sha256Init(st);
+    sha256Update(st, data, len);
+    sha256Final(st, outDigest);
+}
+
+void CryptoUtils::computeHmacSha256(const uint8_t* key, size_t keyLen,
+                                    const uint8_t* data, size_t dataLen,
+                                    uint8_t outMac[32]) {
+    uint8_t kPad[64] = {0};
+    if (key && keyLen > 0) {
+        if (keyLen > 64) {
+            computeSha256(key, keyLen, kPad);
+        } else {
+            std::memcpy(kPad, key, keyLen);
+        }
+    }
+    uint8_t iKeyPad[64];
+    uint8_t oKeyPad[64];
+    for (size_t i = 0; i < 64; ++i) {
+        iKeyPad[i] = static_cast<uint8_t>(kPad[i] ^ 0x36U);
+        oKeyPad[i] = static_cast<uint8_t>(kPad[i] ^ 0x5cU);
+    }
+
+    uint8_t innerHash[32];
+    Sha256State inner;
+    sha256Init(inner);
+    sha256Update(inner, iKeyPad, 64);
+    sha256Update(inner, data, dataLen);
+    sha256Final(inner, innerHash);
+
+    Sha256State outer;
+    sha256Init(outer);
+    sha256Update(outer, oKeyPad, 64);
+    sha256Update(outer, innerHash, 32);
+    sha256Final(outer, outMac);
+}
+
+void CryptoUtils::deriveLanMacKey(const char* deviceKey, uint8_t outMacKey[32]) {
+    const char* prefix = "zeroconf-mac-v2:";
+    const char* kStart = nullptr;
+    size_t kLen = 0;
+    trimBounds(deviceKey, kStart, kLen);
+
+    Sha256State st;
+    sha256Init(st);
+    sha256Update(st, reinterpret_cast<const uint8_t*>(prefix), 16);
+    sha256Update(st, reinterpret_cast<const uint8_t*>(kStart), kLen);
+    sha256Final(st, outMacKey);
+}
+
+bool CryptoUtils::computeZeroconfSigHex(const char* deviceKey,
+                                        const char* uri,
+                                        const char* sequenceStr,
+                                        const char* ivBase64,
+                                        const char* dataBase64,
+                                        char outHex[65]) {
+    if (!outHex) return false;
+    outHex[0] = '\0';
+    const char* kStart = nullptr; size_t kLen = 0;
+    const char* uStart = nullptr; size_t uLen = 0;
+    const char* sStart = nullptr; size_t sLen = 0;
+    const char* ivStart = nullptr; size_t ivLen = 0;
+    const char* dStart = nullptr; size_t dLen = 0;
+    trimBounds(deviceKey, kStart, kLen);
+    trimBounds(uri, uStart, uLen);
+    trimBounds(sequenceStr, sStart, sLen);
+    trimBounds(ivBase64, ivStart, ivLen);
+    trimBounds(dataBase64, dStart, dLen);
+    if (kLen == 0 || ivLen == 0 || dLen == 0) {
+        return false;
+    }
+
+    char normUri[96] = {0};
+    size_t normLen = 0;
+    if (uLen == 0) {
+        std::memcpy(normUri, "/zeroconf/config", 16);
+        normLen = 16;
+    } else {
+        while (uLen > 0 && *uStart == '/') { ++uStart; --uLen; }
+        const bool hasPrefix = (uLen >= 9 &&
+            (uStart[0] == 'z' || uStart[0] == 'Z') &&
+            (uStart[1] == 'e' || uStart[1] == 'E') &&
+            (uStart[2] == 'r' || uStart[2] == 'R') &&
+            (uStart[3] == 'o' || uStart[3] == 'O') &&
+            (uStart[4] == 'c' || uStart[4] == 'C') &&
+            (uStart[5] == 'o' || uStart[5] == 'O') &&
+            (uStart[6] == 'n' || uStart[6] == 'N') &&
+            (uStart[7] == 'f' || uStart[7] == 'F') &&
+            uStart[8] == '/');
+        if (!hasPrefix) {
+            std::memcpy(normUri, "/zeroconf/", 10);
+            normLen = 10;
+        } else {
+            normUri[normLen++] = '/';
+        }
+        for (size_t i = 0; i < uLen && normLen + 1 < sizeof(normUri); ++i) {
+            char c = uStart[i];
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            normUri[normLen++] = c;
+        }
+        normUri[normLen] = '\0';
+    }
+
+    uint8_t macKey[32];
+    deriveLanMacKey(deviceKey, macKey);
+
+    uint8_t iKeyPad[64];
+    uint8_t oKeyPad[64];
+    for (size_t i = 0; i < 64; ++i) {
+        const uint8_t kb = (i < 32) ? macKey[i] : 0U;
+        iKeyPad[i] = static_cast<uint8_t>(kb ^ 0x36U);
+        oKeyPad[i] = static_cast<uint8_t>(kb ^ 0x5cU);
+    }
+
+    const uint8_t nl = static_cast<uint8_t>('\n');
+    Sha256State inner;
+    sha256Init(inner);
+    sha256Update(inner, iKeyPad, 64);
+    sha256Update(inner, reinterpret_cast<const uint8_t*>(normUri), normLen);
+    sha256Update(inner, &nl, 1);
+    sha256Update(inner, reinterpret_cast<const uint8_t*>(sStart), sLen);
+    sha256Update(inner, &nl, 1);
+    sha256Update(inner, reinterpret_cast<const uint8_t*>(ivStart), ivLen);
+    sha256Update(inner, &nl, 1);
+    sha256Update(inner, reinterpret_cast<const uint8_t*>(dStart), dLen);
+    uint8_t innerHash[32];
+    sha256Final(inner, innerHash);
+
+    Sha256State outer;
+    sha256Init(outer);
+    sha256Update(outer, oKeyPad, 64);
+    sha256Update(outer, innerHash, 32);
+    uint8_t mac[32];
+    sha256Final(outer, mac);
+
+    constexpr const char* HEX = "0123456789abcdef";
+    for (size_t i = 0; i < 32; ++i) {
+        outHex[i * 2]     = HEX[(mac[i] >> 4) & 0x0FU];
+        outHex[i * 2 + 1] = HEX[mac[i] & 0x0FU];
+    }
+    outHex[64] = '\0';
+    return true;
+}
+
+bool CryptoUtils::verifyZeroconfHmac(const char* deviceKey,
+                                     const char* uri,
+                                     const char* sequenceStr,
+                                     const char* ivBase64,
+                                     const char* dataBase64,
+                                     const char* providedSigHex) {
+    const char* sigStart = nullptr;
+    size_t sigLen = 0;
+    trimBounds(providedSigHex, sigStart, sigLen);
+    if (sigLen != 64) {
+        return false;
+    }
+    char expectedHex[65] = {0};
+    if (!computeZeroconfSigHex(deviceKey, uri, sequenceStr, ivBase64, dataBase64, expectedHex)) {
+        return false;
+    }
+    uint8_t diff = 0;
+    for (size_t i = 0; i < 64; ++i) {
+        char a = sigStart[i];
+        if (a >= 'A' && a <= 'F') a = static_cast<char>(a - 'A' + 'a');
+        diff |= static_cast<uint8_t>(a ^ expectedHex[i]);
+    }
+    return diff == 0;
 }
 
 size_t CryptoUtils::aes128CbcEncryptPkcs7(const uint8_t key[16],
@@ -380,7 +669,7 @@ bool CryptoUtils::decryptZeroconfPayload(const char* deviceKey,
         return false;
     }
 
-    uint8_t cipherBuf[512] = {0};
+    uint8_t cipherBuf[768] = {0};
     const size_t cipherLen = base64Decode(dataBase64, cipherBuf, sizeof(cipherBuf));
     if (cipherLen == 0 || (cipherLen % 16) != 0) {
         return false;
@@ -389,7 +678,7 @@ bool CryptoUtils::decryptZeroconfPayload(const char* deviceKey,
     uint8_t key[16];
     deriveLanKey(deviceKey, key);
 
-    uint8_t plainBuf[512] = {0};
+    uint8_t plainBuf[768] = {0};
     const size_t plainLen = aes128CbcDecryptPkcs7(key, iv, cipherBuf, cipherLen, plainBuf, sizeof(plainBuf));
     if (plainLen == 0 || plainLen >= maxOutJson) {
         return false;

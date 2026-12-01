@@ -43,6 +43,7 @@ public:
     float currentSpeedKmph() override;
     int getSatellites() override;
     bool hasFix() override;
+    bool hasConfirmedGnssFix() override;
     void diagnose() override;
     uint16_t modemRecoveries() const override { return modemRecoveries_; }
     void setOtaActive(bool active) { otaActive_ = active; }

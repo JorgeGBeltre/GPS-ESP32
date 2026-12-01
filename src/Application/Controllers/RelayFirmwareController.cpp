@@ -1,7 +1,65 @@
 #include "Application/Controllers/RelayFirmwareController.h"
+#include <cctype>
 #include <cstdlib>
 
 namespace relay::app {
+
+namespace {
+
+bool containsSensitiveToken(const std::string& payload) {
+    std::string lower;
+    lower.reserve(payload.size());
+    for (unsigned char c : payload) {
+        lower.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return lower.find("password") != std::string::npos ||
+           lower.find("wifi_pass") != std::string::npos ||
+           lower.find("apn_pass") != std::string::npos ||
+           lower.find("mqtt_pass") != std::string::npos ||
+           lower.find("device_key") != std::string::npos ||
+           lower.find("bind_token") != std::string::npos ||
+           lower.find("ota_hmac_key") != std::string::npos;
+}
+
+std::string extractJsonStringField(const std::string& json, const char* key) {
+    std::string needle = std::string("\"") + key + "\"";
+    size_t kPos = json.find(needle);
+    if (kPos == std::string::npos) return "";
+    size_t colon = json.find(':', kPos + needle.size());
+    if (colon == std::string::npos) return "";
+    size_t pos = json.find_first_not_of(" \t\r\n", colon + 1);
+    if (pos == std::string::npos) return "";
+    if (json[pos] == '"') {
+        size_t end = json.find('"', pos + 1);
+        if (end == std::string::npos) return "";
+        return json.substr(pos + 1, end - (pos + 1));
+    }
+    size_t end = json.find_first_of(",} \t\r\n", pos);
+    return (end == std::string::npos) ? json.substr(pos) : json.substr(pos, end - pos);
+}
+
+bool extractJsonSequence(const std::string& json, uint64_t& outSeq) {
+    std::string raw = extractJsonStringField(json, "sequence");
+    if (raw.empty()) raw = extractJsonStringField(json, "seq");
+    if (raw.empty()) return false;
+    char* endPtr = nullptr;
+    unsigned long long v = std::strtoull(raw.c_str(), &endPtr, 10);
+    if (endPtr == raw.c_str()) return false;
+    outSeq = static_cast<uint64_t>(v);
+    return true;
+}
+
+} // namespace
+
+float RelayFirmwareController::effectiveCutoffSpeedKmph() const {
+    if (!relays_.isSpeedSafeCutoffEnabled()) {
+        return 0.0f;
+    }
+    if (!gpsProvider_ || !gpsProvider_->hasConfirmedGnssFix()) {
+        return 999.0f;
+    }
+    return gpsProvider_->currentSpeedKmph();
+}
 
 RelayFirmwareController::RelayFirmwareController(
     RelayService& relays,
@@ -118,8 +176,13 @@ void RelayFirmwareController::tick() {
     handleButtonEvents();
     relays_.flushDeferredSave(now);
 
+    if (gpsProvider_) {
+        gpsProvider_->update();
+    }
+    const float liveCutoffSpeedKmh = effectiveCutoffSpeedKmph();
+
     std::string pulsedDevice;
-    if (relays_.updatePulseTimer(now, pulsedDevice)) {
+    if (relays_.updatePulseTimer(now, pulsedDevice, liveCutoffSpeedKmh)) {
         log_.info("[PULSE] Auto-OFF por temporizador de pulso en " + pulsedDevice);
         if (onLocalStateChangeCb_) {
             onLocalStateChangeCb_();
@@ -132,7 +195,7 @@ void RelayFirmwareController::tick() {
         const uint32_t epochSec = timeProvider_.epochSeconds();
         if (epochSec > 1000000000U && epochSec != lastEvaluatedEpochSec_) {
             lastEvaluatedEpochSec_ = epochSec;
-            if (timerScheduler_->evaluate(epochSec, now) > 0) {
+            if (timerScheduler_->evaluate(epochSec, now, liveCutoffSpeedKmh) > 0) {
                 if (onLocalStateChangeCb_) {
                     onLocalStateChangeCb_();
                 }
@@ -142,20 +205,17 @@ void RelayFirmwareController::tick() {
         }
     }
 
-    // 2. GPS + Detección de Accidentes + Corte Seguro por Velocidad (GTDOS)
-    if (gpsProvider_) {
-        gpsProvider_->update();
-        if (gpsProvider_->hasFix()) {
-            std::string safeCutoffDev;
-            if (relays_.evaluatePendingSpeedSafeCutoff(gpsProvider_->currentSpeedKmph(), now, safeCutoffDev)) {
-                log_.info("[GTDOS] Corte seguro ejecutado al descender la velocidad en " + safeCutoffDev);
-                if (onLocalStateChangeCb_) {
-                    onLocalStateChangeCb_();
-                }
-                telemetry_.publishEvent("SPEED_SAFE_CUTOFF_EXECUTED",
-                                        "Corte de relé ejecutado tras descenso a velocidad segura", "off");
-                telemetry_.publishRelayState(safeCutoffDev);
+    // 2. Detección de Accidentes + Corte Seguro por Velocidad (GTDOS)
+    if (gpsProvider_ && gpsProvider_->hasConfirmedGnssFix()) {
+        std::string safeCutoffDev;
+        if (relays_.evaluatePendingSpeedSafeCutoff(gpsProvider_->currentSpeedKmph(), now, safeCutoffDev)) {
+            log_.info("[GTDOS] Corte seguro ejecutado al descender la velocidad en " + safeCutoffDev);
+            if (onLocalStateChangeCb_) {
+                onLocalStateChangeCb_();
             }
+            telemetry_.publishEvent("SPEED_SAFE_CUTOFF_EXECUTED",
+                                    "Corte de relé ejecutado tras descenso a velocidad segura", "off");
+            telemetry_.publishRelayState(safeCutoffDev);
         }
     }
     if (accidentService_) {
@@ -272,10 +332,43 @@ void RelayFirmwareController::handleButtonEvents() {
 }
 
 void RelayFirmwareController::handleIncomingMessage(const std::string& topic, const std::string& payload) {
-    log_.info("[CTRL] Mensaje recibido en [" + topic + "]: " + payload);
+    log_.info("[CTRL] Mensaje recibido en [" + topic + "]: " +
+              (containsSensitiveToken(payload) ? std::string("<redacted>") : payload));
+
+    std::string normalizedPayload = payload;
+    const size_t firstNonWs = payload.find_first_not_of(" \t\r\n");
+    if (firstNonWs != std::string::npos && payload[firstNonWs] == '{') {
+        uint64_t seq = 0;
+        if (extractJsonSequence(payload, seq) && seq > 0) {
+            if (seq <= lastCommandSequence_) {
+                log_.warn("[CTRL] Comando JSON duplicado/obsoleto descartado (sequence <= last)");
+                return;
+            }
+            lastCommandSequence_ = seq;
+        }
+        std::string cmdField = extractJsonStringField(payload, "command");
+        if (cmdField.empty()) cmdField = extractJsonStringField(payload, "action");
+        std::string desiredField = extractJsonStringField(payload, "desiredState");
+        if (desiredField.empty()) desiredField = extractJsonStringField(payload, "switch");
+        if (desiredField.empty()) desiredField = extractJsonStringField(payload, "state");
+
+        if (cmdField == "set_timers" || cmdField == "set_wifi" || cmdField == "unlink_account") {
+            log_.warn("[CTRL] Comando administrativo rechazado en canal general de relé: " + cmdField);
+            return;
+        }
+        if (!desiredField.empty()) {
+            if (topic == topics_.commands) {
+                normalizedPayload = "switch1:" + desiredField;
+            } else {
+                normalizedPayload = desiredField;
+            }
+        } else if (!cmdField.empty()) {
+            normalizedPayload = cmdField;
+        }
+    }
 
     if (topic == topics_.commands) {
-        processCommand(payload);
+        processCommand(normalizedPayload);
         return;
     }
 
@@ -287,12 +380,10 @@ void RelayFirmwareController::handleIncomingMessage(const std::string& topic, co
         std::string stateTopic = topics_.relay(r.topic, "_state");
 
         if (topic == setTopic || topic == cmdTopic) {
-            bool turnOn = (payload == "on" || payload == "1" || payload == "true");
-            bool turnOff = (payload == "off" || payload == "0" || payload == "false");
-            bool doToggle = (payload == "toggle");
-            const float effSpeedKmh = (gpsProvider_ && gpsProvider_->hasFix())
-                ? gpsProvider_->currentSpeedKmph()
-                : (relays_.isSpeedSafeCutoffEnabled() ? 999.0f : 0.0f);
+            bool turnOn = (normalizedPayload == "on" || normalizedPayload == "1" || normalizedPayload == "true");
+            bool turnOff = (normalizedPayload == "off" || normalizedPayload == "0" || normalizedPayload == "false");
+            bool doToggle = (normalizedPayload == "toggle");
+            const float effSpeedKmh = effectiveCutoffSpeedKmph();
 
             if (turnOn) {
                 relays_.setDesiredState(r.deviceId, true);
@@ -315,14 +406,12 @@ void RelayFirmwareController::handleIncomingMessage(const std::string& topic, co
 
             const auto* st = relays_.getState(r.deviceId);
             std::string stateStr = (st && st->currentState) ? "on" : "off";
-            telemetry_.publishEvent("DEVICE_SET_COMMAND", "Comando recibido: " + payload, stateStr);
+            telemetry_.publishEvent("DEVICE_SET_COMMAND", "Comando recibido: " + normalizedPayload, stateStr);
             telemetry_.publishRelayState(r.deviceId);
             return;
         } else if (topic == stateTopic) {
-            bool serverState = (payload == "on" || payload == "1" || payload == "true");
-            const float effSpeedKmh = (gpsProvider_ && gpsProvider_->hasFix())
-                ? gpsProvider_->currentSpeedKmph()
-                : (relays_.isSpeedSafeCutoffEnabled() ? 999.0f : 0.0f);
+            bool serverState = (normalizedPayload == "on" || normalizedPayload == "1" || normalizedPayload == "true");
+            const float effSpeedKmh = effectiveCutoffSpeedKmph();
 
             if (!relays_.isInitialSyncCompleted()) {
                 relays_.setInitialSyncCompleted(true);
@@ -374,9 +463,7 @@ void RelayFirmwareController::processCommand(const std::string& cmd) {
     } else if (cmd == "status") {
         telemetry_.publishStatus();
     } else if (cmd == "toggle_all") {
-        const float effSpeedKmh = (gpsProvider_ && gpsProvider_->hasFix())
-            ? gpsProvider_->currentSpeedKmph()
-            : (relays_.isSpeedSafeCutoffEnabled() ? 999.0f : 0.0f);
+        const float effSpeedKmh = effectiveCutoffSpeedKmph();
         for (const auto& r : relays_.getAllStates()) {
             if (r.currentState && relays_.isSpeedSafeCutoffEnabled()) {
                 bool deferred = false;
@@ -453,9 +540,7 @@ void RelayFirmwareController::processCommand(const std::string& cmd) {
                 break;
             }
         } else if (subcmd == "off" || subcmd == "0" || subcmd == "false") {
-            const float effSpeedKmh = (gpsProvider_ && gpsProvider_->hasFix())
-                ? gpsProvider_->currentSpeedKmph()
-                : (relays_.isSpeedSafeCutoffEnabled() ? 999.0f : 0.0f);
+            const float effSpeedKmh = effectiveCutoffSpeedKmph();
             for (const auto& r : relays_.getAllStates()) {
                 bool deferred = false;
                 relays_.requestSpeedSafeCutoff(r.deviceId, effSpeedKmh, now, deferred);
@@ -469,9 +554,7 @@ void RelayFirmwareController::processCommand(const std::string& cmd) {
                 break;
             }
         } else if (subcmd == "toggle") {
-            const float effSpeedKmh = (gpsProvider_ && gpsProvider_->hasFix())
-                ? gpsProvider_->currentSpeedKmph()
-                : (relays_.isSpeedSafeCutoffEnabled() ? 999.0f : 0.0f);
+            const float effSpeedKmh = effectiveCutoffSpeedKmph();
             for (const auto& r : relays_.getAllStates()) {
                 if (r.currentState && relays_.isSpeedSafeCutoffEnabled()) {
                     bool deferred = false;

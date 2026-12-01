@@ -114,8 +114,16 @@ void initMQTT(const char* server, uint16_t port,
         if (msg.topic == ("devices/" + g_clientId + "/unlink/command")) {
             StaticJsonDocument<320> doc;
             if (deserializeJson(doc, msg.payload) == DeserializationError::Ok) {
-                const char* proof = doc["unlink_proof"] | "";
+                const char* proof = doc["unlink_proof"] | (doc["proof"] | "");
                 if (verifyUnlinkProof(config.device_key.c_str(), g_clientId.c_str(), proof)) {
+                    String ackTopic = "devices/" + g_clientId + "/unlink/ack";
+                    StaticJsonDocument<192> ackDoc;
+                    ackDoc["device_id"] = g_clientId;
+                    ackDoc["status"]    = "UNLINKED";
+                    if (doc.containsKey("command_id")) ackDoc["command_id"] = doc["command_id"];
+                    String ackJson;
+                    serializeJson(ackDoc, ackJson);
+                    mqtt.publish(ackTopic, ackJson, 1, false);
                     Serial.println("[MQTT5] Comando de desvinculación verificado. Restaurando a Quick Pairing...");
                     if (g_onUnlinkVerifiedCallback) {
                         g_onUnlinkVerifiedCallback();

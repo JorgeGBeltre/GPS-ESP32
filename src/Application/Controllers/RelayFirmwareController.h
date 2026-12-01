@@ -72,6 +72,7 @@ private:
     void handleButtonEvents();
     void processCommand(const std::string& command);
     void updateIndicatorForConnectivity();
+    float effectiveCutoffSpeedKmph() const;
 
     RelayService&                  relays_;
     ConnectivityService&           connectivity_;
@@ -106,6 +107,7 @@ private:
     unsigned long                  lastReconnectAttemptMs_ = 0;
     uint16_t                       reconnectAttempts_ = 0;
     bool                           hasAttemptedReconnect_ = false;
+    uint64_t                       lastCommandSequence_ = 0;
 };
 
 }

@@ -24,7 +24,7 @@ public:
     size_t getActiveTimerCount() const;
 
     // Evalúa los temporizadores una vez por segundo contra el epoch UTC actual
-    size_t evaluate(uint32_t currentEpochSec, unsigned long nowMs = 0);
+    size_t evaluate(uint32_t currentEpochSec, unsigned long nowMs = 0, float currentSpeedKmph = 0.0f);
 
 private:
     void saveToStorage();

@@ -69,8 +69,17 @@ size_t TimerSchedulerService::getActiveTimerCount() const {
     return count;
 }
 
-size_t TimerSchedulerService::evaluate(uint32_t currentEpochSec, unsigned long nowMs) {
+size_t TimerSchedulerService::evaluate(uint32_t currentEpochSec, unsigned long nowMs, float currentSpeedKmph) {
     if (currentEpochSec == 0) return 0;
+
+    auto applyScheduledAction = [&](bool desiredAction) -> bool {
+        if (!desiredAction && relays_.isSpeedSafeCutoffEnabled()) {
+            bool deferred = false;
+            return relays_.requestSpeedSafeCutoff(targetDeviceId_, currentSpeedKmph, nowMs, deferred);
+        }
+        relays_.setDesiredState(targetDeviceId_, desiredAction);
+        return relays_.applyDesiredState(targetDeviceId_, nowMs);
+    };
 
     uint8_t weekday = 0;
     uint8_t hour = 0;
@@ -88,30 +97,31 @@ size_t TimerSchedulerService::evaluate(uint32_t currentEpochSec, unsigned long n
 
         if (t.type == domain::TimerType::Once) {
             if (currentEpochSec >= t.targetEpochSec && (currentEpochSec - t.targetEpochSec) <= 5U) {
-                relays_.setDesiredState(targetDeviceId_, t.targetAction);
-                relays_.applyDesiredState(targetDeviceId_, nowMs);
                 t.enabled = false;
                 statePersistedNeeded = true;
-                ++triggeredCount;
+                if (applyScheduledAction(t.targetAction)) {
+                    ++triggeredCount;
+                }
             }
         } else if (t.type == domain::TimerType::Repeat) {
             const bool dayMatch = (t.weekdaysMask & (1U << weekday)) != 0;
             if (dayMatch && hour == t.hourUtc && minute == t.minuteUtc &&
                 second < 5U && t.lastTriggeredMinute != currentEpochMinute) {
                 t.lastTriggeredMinute = currentEpochMinute;
-                relays_.setDesiredState(targetDeviceId_, t.targetAction);
-                relays_.applyDesiredState(targetDeviceId_, nowMs);
-                ++triggeredCount;
+                if (applyScheduledAction(t.targetAction)) {
+                    ++triggeredCount;
+                }
             }
         } else if (t.type == domain::TimerType::Duration) {
-            if (currentEpochSec >= t.cycleStartEpochSec && t.cyclePeriodSec > 0) {
+            if (t.cycleStartEpochSec > 0 && currentEpochSec >= t.cycleStartEpochSec && t.cyclePeriodSec > 0) {
                 const uint32_t elapsed = (currentEpochSec - t.cycleStartEpochSec) % t.cyclePeriodSec;
                 const bool desiredAction = (elapsed < t.cycleOnDurationSec) ? t.startAction : t.endAction;
                 const auto* current = relays_.getState(targetDeviceId_);
-                if (current && current->currentState != desiredAction) {
-                    relays_.setDesiredState(targetDeviceId_, desiredAction);
-                    relays_.applyDesiredState(targetDeviceId_, nowMs);
-                    ++triggeredCount;
+                if (current && current->currentState != desiredAction &&
+                    (desiredAction || !relays_.hasPendingSpeedSafeCutoff())) {
+                    if (applyScheduledAction(desiredAction)) {
+                        ++triggeredCount;
+                    }
                 }
             }
         }

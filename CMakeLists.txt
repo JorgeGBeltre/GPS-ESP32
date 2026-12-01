@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14)
-project(relay_wifi LANGUAGES CXX)
+project(gps_esp32 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,6 +36,9 @@ set(RELAY_INFRASTRUCTURE_SOURCES
 
 add_library(relay_core STATIC ${RELAY_APPLICATION_SOURCES})
 target_include_directories(relay_core PUBLIC src src/Infrastructure/Config .)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.pio/libdeps/esp32dev/ArduinoJson/src")
+    target_include_directories(relay_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/.pio/libdeps/esp32dev/ArduinoJson/src")
+endif()
 
 if(NOT HOST_BUILD)
     target_sources(relay_core PRIVATE ${RELAY_INFRASTRUCTURE_SOURCES})
@@ -50,7 +53,7 @@ if(NOT HOST_BUILD)
     target_link_libraries(relay_firmware PRIVATE relay_core)
 endif()
 
-if(RELAY_BUILD_TESTS AND HOST_BUILD)
+if(RELAY_BUILD_TESTS AND HOST_BUILD AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests")
     enable_testing()
     add_subdirectory(tests)
 endif()

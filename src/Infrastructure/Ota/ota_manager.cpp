@@ -18,6 +18,9 @@ void initOTA(const String& deviceId, const String& firmwareVersion) {
                   deviceId.c_str(), firmwareVersion.c_str());
 
     ota.begin(mqtt, deviceId, firmwareVersion);
+#ifdef MQTTOTAV5_HAS_V106_FEATURES
+    ota.setExpectedModel("VESIS-GPS-ESP32|mqtt-gps-tracker|GPS-Tracker|gps_esp32");
+#endif
     if (config.ota_hmac_key.length() > 0) {
         ota.setSecurityKey(config.ota_hmac_key.c_str());
     }

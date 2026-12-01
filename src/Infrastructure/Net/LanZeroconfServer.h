@@ -9,6 +9,7 @@
 #include "Application/Services/TelemetryService.h"
 #include "Application/Services/TimerSchedulerService.h"
 #include "Domain/Interfaces/IConfigRepository.h"
+#include "Domain/Interfaces/IGpsProvider.h"
 #include "Domain/Interfaces/IIndicator.h"
 
 namespace relay::infra {
@@ -32,21 +33,27 @@ public:
                       uint16_t port = 8081);
 
     void setUnlinkCallback(UnlinkCallback cb) { unlinkCallback_ = std::move(cb); }
+    void setGpsProvider(domain::IGpsProvider* gps) { gpsProvider_ = gps; }
     void loop(bool wifiConnected);
     void notifyMdnsStateChange();
 
 private:
+    static constexpr size_t kSeenIvRingSize = 32;
+
     void startServer();
     void stopServer();
     void handleDiscoveryUdp();
     void registerEndpoint(const char* uri);
     void dispatchZeroconf(const char* uri, const String& rawBody, char* respBuf, size_t respBufSize, int& httpStatusOut);
+    bool hasSeenRawIv(const uint8_t iv[16]) const;
+    void recordRawIv(const uint8_t iv[16]);
 
     app::RelayService& relays_;
     app::TelemetryService& telemetry_;
     app::TimerSchedulerService& timerScheduler_;
     domain::IIndicator& indicator_;
     domain::IConfigRepository& configRepo_;
+    domain::IGpsProvider* gpsProvider_ = nullptr;
     std::string activeDeviceId_;
     std::string relayDeviceId_;
     uint16_t port_;
@@ -58,6 +65,9 @@ private:
     bool udpRunning_ = false;
     bool otaUnlocked_ = false;
     uint32_t sequence_ = 1;
+    uint8_t seenRawIvs_[kSeenIvRingSize][16] = {};
+    size_t seenRawIvCount_ = 0;
+    size_t seenRawIvWriteIdx_ = 0;
 };
 
 } // namespace relay::infra

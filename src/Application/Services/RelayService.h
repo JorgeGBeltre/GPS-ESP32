@@ -72,7 +72,7 @@ public:
 
     // Modo Pulso / Inching (500 ms .. 36,000,000 ms en pasos de 500 ms)
     bool configurePulse(bool enabled, uint32_t widthMs, unsigned long nowMs = 0);
-    bool updatePulseTimer(unsigned long nowMs, std::string& outExpiredDeviceId);
+    bool updatePulseTimer(unsigned long nowMs, std::string& outExpiredDeviceId, float currentSpeedKmph = 0.0f);
     bool isPulseEnabled() const { return pulseEnabled_; }
     uint32_t getPulseWidthMs() const { return pulseWidthMs_; }
     bool isPulseActive() const { return pulseArmed_; }

@@ -44,13 +44,13 @@ public:
 
         WiFiManagerParameter customApn("apn", "APN Celular", config.apn.c_str(), 64);
         WiFiManagerParameter customApnUser("apn_user", "Usuario APN (Opcional)", config.apn_user.c_str(), 48);
-        WiFiManagerParameter customApnPass("apn_pass", "Clave APN (Opcional)", config.apn_pass.c_str(), 48);
-        WiFiManagerParameter customPhone("phone", "Teléfono Emergencia SMS", config.emergency_phone.c_str(), 24);
+        WiFiManagerParameter customApnPass("apn_pass", "Clave APN (Opcional)", "", 48);
+        WiFiManagerParameter customPhone("phone", "Teléfono Emergencia SMS", isAccountBound() ? "" : config.emergency_phone.c_str(), 24);
         WiFiManagerParameter customMqttServer("server", "Servidor MQTT 5.0", config.mqtt_broker.c_str(), 64);
         WiFiManagerParameter customMqttPort("port", "Puerto MQTT (8883 TLS)", portBuf, 6);
-        WiFiManagerParameter customMqttUser("apikey", "Usuario / API Key", config.mqtt_user.c_str(), 64);
-        WiFiManagerParameter customMqttPass("mqtt_pass", "Clave MQTT (Opcional)", config.mqtt_pass.c_str(), 64);
-        WiFiManagerParameter customBindToken("token", "Bind Token (Opcional)", config.bind_token.c_str(), 64);
+        WiFiManagerParameter customMqttUser("apikey", "Usuario / API Key", isAccountBound() ? "" : config.mqtt_user.c_str(), 64);
+        WiFiManagerParameter customMqttPass("mqtt_pass", "Clave MQTT (Opcional)", "", 64);
+        WiFiManagerParameter customBindToken("token", "Bind Token (Opcional)", "", 64);
 
         wifiManager.addParameter(&customApn);
         wifiManager.addParameter(&customApnUser);
@@ -84,8 +84,8 @@ public:
                 doc["deviceid"]              = config.device_id.length() > 0 ? config.device_id.c_str() : chipHex;
                 doc["device_id"]             = config.device_id.length() > 0 ? config.device_id.c_str() : chipHex;
                 doc["chipid"]                = chipHex;
-                doc["apikey"]                = config.device_key.c_str();
-                doc["device_key"]            = config.device_key.c_str();
+                doc["apikey"]                = isAccountBound() ? "" : config.device_key.c_str();
+                doc["device_key"]            = isAccountBound() ? "" : config.device_key.c_str();
                 doc["device_family"]         = "gps_esp32";
                 doc["device_code"]           = 2;
                 doc["device_type"]           = "GPS-Relay";
@@ -103,7 +103,7 @@ public:
                 doc["cellular_connected"]    = cellConn;
                 doc["adopt_ready"]           = adoptReady;
                 doc["apn"]                   = effectiveApn;
-                doc["emergency_phone"]       = config.emergency_phone;
+                doc["emergency_phone"]       = isAccountBound() ? String("") : config.emergency_phone;
                 doc["account_bound"]         = isAccountBound();
                 doc["has_wifi_credentials"]  = hasValidWifiCredentials();
                 doc["has_broker_credentials"]= hasValidBrokerCredentials();
@@ -141,6 +141,13 @@ public:
                     return;
                 }
 
+                const bool alreadyBound = isAccountBound();
+                if (alreadyBound && hasBrokerBundle) {
+                    wifiManager.server->sendHeader("Connection", "close");
+                    wifiManager.server->send(403, "application/json", "{\"error\":403,\"msg\":\"already_bound\"}");
+                    return;
+                }
+
                 if (nextSsid.length() > 0) {
                     config.wifi_ssid = nextSsid;
                     if (doc.containsKey("password")) config.wifi_pass = doc["password"].as<String>();
@@ -166,24 +173,30 @@ public:
                 if (doc.containsKey("sensitivity")) config.sensitivity = doc["sensitivity"].as<int>();
                 if (doc.containsKey("rollover_angle")) config.rollover_angle = doc["rollover_angle"].as<int>();
 
-                if (doc.containsKey("serverName")) config.mqtt_broker = doc["serverName"].as<String>();
-                else if (doc.containsKey("mqtt_broker")) config.mqtt_broker = doc["mqtt_broker"].as<String>();
-                else if (doc.containsKey("server")) config.mqtt_broker = doc["server"].as<String>();
+                if (!alreadyBound) {
+                    if (doc.containsKey("serverName")) config.mqtt_broker = doc["serverName"].as<String>();
+                    else if (doc.containsKey("mqtt_broker")) config.mqtt_broker = doc["mqtt_broker"].as<String>();
+                    else if (doc.containsKey("server")) config.mqtt_broker = doc["server"].as<String>();
 
-                if (doc.containsKey("port")) config.mqtt_port = doc["port"].as<int>();
-                else if (doc.containsKey("mqtt_port")) config.mqtt_port = doc["mqtt_port"].as<int>();
+                    if (doc.containsKey("port")) config.mqtt_port = doc["port"].as<int>();
+                    else if (doc.containsKey("mqtt_port")) config.mqtt_port = doc["mqtt_port"].as<int>();
 
-                if (doc.containsKey("apikey")) config.mqtt_user = doc["apikey"].as<String>();
-                else if (doc.containsKey("mqtt_user")) config.mqtt_user = doc["mqtt_user"].as<String>();
-                else if (doc.containsKey("account")) config.mqtt_user = doc["account"].as<String>();
+                    if (doc.containsKey("apikey")) config.mqtt_user = doc["apikey"].as<String>();
+                    else if (doc.containsKey("mqtt_user")) config.mqtt_user = doc["mqtt_user"].as<String>();
+                    else if (doc.containsKey("account")) config.mqtt_user = doc["account"].as<String>();
 
-                if (doc.containsKey("mqtt_pass")) config.mqtt_pass = doc["mqtt_pass"].as<String>();
-                if (doc.containsKey("devicekey")) config.device_key = doc["devicekey"].as<String>();
-                if (doc.containsKey("bind_token")) config.bind_token = doc["bind_token"].as<String>();
-                else if (doc.containsKey("token")) config.bind_token = doc["token"].as<String>();
+                    if (doc.containsKey("mqtt_pass")) config.mqtt_pass = doc["mqtt_pass"].as<String>();
+                    if (doc.containsKey("devicekey")) config.device_key = doc["devicekey"].as<String>();
+                    if (doc.containsKey("bind_token")) config.bind_token = doc["bind_token"].as<String>();
+                    else if (doc.containsKey("token")) config.bind_token = doc["token"].as<String>();
+                    if (doc.containsKey("ota_hmac_key")) config.ota_hmac_key = doc["ota_hmac_key"].as<String>();
+                }
 
                 if (hasBrokerBundle) {
                     config.account_bound = true;
+                }
+                if ((alreadyBound || config.account_bound) && config.mqtt_port == 1883) {
+                    config.mqtt_port = 8883;
                 }
 
                 if (doc.containsKey("startup")) {
@@ -280,21 +293,26 @@ public:
                 if (strlen(customPhone.getValue()) > 0) {
                     config.emergency_phone = customPhone.getValue();
                 }
-                if (strlen(customMqttServer.getValue()) > 0) {
-                    config.mqtt_broker = customMqttServer.getValue();
+                if (!isAccountBound()) {
+                    if (strlen(customMqttServer.getValue()) > 0) {
+                        config.mqtt_broker = customMqttServer.getValue();
+                    }
+                    if (strlen(customMqttPort.getValue()) > 0) {
+                        int p = atoi(customMqttPort.getValue());
+                        if (p > 0 && p <= 65535) config.mqtt_port = p;
+                    }
+                    if (strlen(customMqttUser.getValue()) > 0) {
+                        config.mqtt_user = customMqttUser.getValue();
+                    }
+                    if (strlen(customMqttPass.getValue()) > 0) {
+                        config.mqtt_pass = customMqttPass.getValue();
+                    }
+                    if (strlen(customBindToken.getValue()) > 0) {
+                        config.bind_token = customBindToken.getValue();
+                    }
                 }
-                if (strlen(customMqttPort.getValue()) > 0) {
-                    int p = atoi(customMqttPort.getValue());
-                    if (p > 0 && p <= 65535) config.mqtt_port = p;
-                }
-                if (strlen(customMqttUser.getValue()) > 0) {
-                    config.mqtt_user = customMqttUser.getValue();
-                }
-                if (strlen(customMqttPass.getValue()) > 0) {
-                    config.mqtt_pass = customMqttPass.getValue();
-                }
-                if (strlen(customBindToken.getValue()) > 0) {
-                    config.bind_token = customBindToken.getValue();
+                if (isAccountBound() && config.mqtt_port == 1883) {
+                    config.mqtt_port = 8883;
                 }
             }
 
