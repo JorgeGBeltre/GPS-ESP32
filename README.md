@@ -895,13 +895,17 @@ cmake --build .
 ## Backend Implementation & Broker Compatibility
 
 To handle MQTT 5.0 telemetry and OTA firmware updates, deploy an MQTT 5.0 compliant broker:
+- **[IoT.Api Embedded MQTT 5.0 Broker](https://github.com/JorgeGBeltre/IoT.Api)** (`MQTTnet.Server` `:1883` / `:8883` TLS with native `GpsTrackerProfile` ingestion for `telemetry/<ChipID>/gps` & `telemetry/<ChipID>/accidents`, cellular LBS metadata, immobilizer relay commands, cryptographic `unlink_proof`, and signed `MQTTOTAv5` OTA)
 - **[Mosquitto](https://mosquitto.org/) 2.0+** (with MQTT 5.0 enabled)
 - **[EMQX](https://www.emqx.com/) 5.0+**
 - **[HiveMQ Cloud](https://www.hivemq.com/)** (MQTT 5.0 tier)
 - **[AWS IoT Core](https://aws.amazon.com/iot-core/)**
 
-Reference broker backend repository:
-- **Repository**: [github.com/Ruben890/Mqtt-Broker](https://github.com/Ruben890/Mqtt-Broker)
+Full-stack VESIS IoT Platform & reference broker backend repositories:
+- **Unified Backend, Embedded MQTT 5.0 Broker & OTA Engine (`IoT.Api`)**: [github.com/JorgeGBeltre/IoT.Api](https://github.com/JorgeGBeltre/IoT.Api)
+- **Web Fleet & Telemetry Console (`IoT.Front`)**: [github.com/JorgeGBeltre/IoT.Front](https://github.com/JorgeGBeltre/IoT.Front)
+- **Mobile Onboarding & Live Fleet Map App (`IoT.App`)**: [github.com/JorgeGBeltre/IoT.App](https://github.com/JorgeGBeltre/IoT.App)
+- **Reference Standalone Broker Repository**: [github.com/Ruben890/Mqtt-Broker](https://github.com/Ruben890/Mqtt-Broker)
 
 ---
 
