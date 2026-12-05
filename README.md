@@ -108,7 +108,7 @@ The firmware combines high-frequency GPS positioning (`TinyGPSPlus`), 6-axis ine
 | **Family Identity & Dynamic `credential_mode`** | Broadcasts 7-byte VESIS BLE Manufacturer Data (`0xFFFF` `'V','S'`, `device_code = 0x02`) and exposes `device_family = "gps_esp32"` with dynamic `credential_mode` (`"apn"` vs `"adopt_only"` when SIM7000G auto-detects APN or Wi-Fi is active while unbound) for 1-tap account adoption |
 | **Account Binding & Cryptographic Unlink (`account_bound`)** | Persists `acct_bound` in NVS to distinguish temporary Wi-Fi/LTE outages from verified account removal (`devices/<ChipID>/unlink/command`, MQTT 5.0 `0x87` `ACCOUNT_UNLINKED:<proof>`, or `POST /zeroconf/unlink` validated via `SHA256(deviceKey + ":UNLINK:" + chipId)[0..31]`) |
 | **Firmware Stability & Resilience Hardening** | `RTC_NOINIT_ATTR` boot/reboot diagnostics (`boot_count`, `unexpected_reboots`, `wdt_offences`, `reset_reason`) + 2-stage `esp_timer` loop watchdog (`EspSystemControl`), single-owner `RelayFirmwareController` exponential reconnect backoff (`5 s` → `60 s` + jitter) with `mqtt.setAutoReconnect(false)` and `mqtt.begin(getActiveNetworkClient(), ...)` socket re-binding, `10`-slot bounded store-and-forward queue (`<= 1536` B, drained `<= 2` frames/tick) for offline `ACCIDENT_ALERT`, `BUTTON_PRESS`, `PULSE_AUTO_OFF`, `TIMER_TRIGGERED`, `SPEED_SAFE_CUTOFF_EXECUTED`, and `<relay>/report` transitions, `Sim7000Modem::recoverUnresponsiveModem()` (`300 s` cooldown, suppressed during OTA) preventing silent `AT+CGNSINF` hangs, and `+20 m` `GTTOW` exit hysteresis (`100 m` set / `< 80 m` clear) |
-| **Native MQTT 5.0 + Secure OTA** | Powered by `ESP32_MQTTv5` (`v1.0.7`) and `MQTTOTAv5` (`v1.0.3`) with `{ChipID}`-scoped topics, strict packet/property bounds validation, `WiFiClientSecure` pinned to `ISRG Root X1` (or custom provisioned Root CA) on `:8883`, and mandatory `ota.requireSignature(true)` `HMAC-SHA256` + `SHA-256` multi-chunk OTA verification |
+| **Native MQTT 5.0 + Secure OTA** | Powered by `ESP32_MQTTv5` (`v1.0.10`) and `MQTTOTAv5` (`v1.0.6`) with `{ChipID}`-scoped topics, strict packet/property bounds validation, `WiFiClientSecure` pinned to `ISRG Root X1` (or custom provisioned Root CA) on `:8883`, and mandatory `ota.requireSignature(true)` `HMAC-SHA256` + `SHA-256` multi-chunk OTA verification |
 
 ---
 
@@ -541,8 +541,8 @@ In severe road incidents, WiFi connectivity may be unavailable. The `Sim7000Mode
 
 Linked and managed automatically via PlatformIO:
 
-- **[ESP32_MQTTv5](https://github.com/JorgeGBeltre/ESP32_MQTTv5)** (`v1.0.7`): Native MQTT 5.0 client library for ESP32 with strict packet/property bounds validation (`65535 - 512` RX cap), `lastReasonString()` / `CONNACK` reason diagnostics, and automatic plain TCP (`:1883`) vs TLS (`:8883`) transport selection.
-- **[MQTTOTAv5](https://github.com/JorgeGBeltre/MQTTOTAv5)** (`v1.0.3`): Over-The-Air firmware updater over MQTT 5.0.
+- **[ESP32_MQTTv5](https://github.com/JorgeGBeltre/ESP32_MQTTv5)** (`v1.0.10`): Native MQTT 5.0 client library for ESP32 with strict packet/property bounds validation (`65535 - 512` RX cap), `lastReasonString()` / `CONNACK` reason diagnostics, and automatic plain TCP (`:1883`) vs TLS (`:8883`) transport selection.
+- **[MQTTOTAv5](https://github.com/JorgeGBeltre/MQTTOTAv5)** (`v1.0.6`): Over-The-Air firmware updater over MQTT 5.0.
 - **[NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino)** (`^1.4.1`): High-performance, lightweight Bluetooth Low Energy stack.
 - **[TinyGPSPlus](https://github.com/mikalhart/TinyGPSPlus)** (`^1.1.0`): High-performance NMEA GPS parser.
 - **[MPU6050](https://github.com/ElectronicCats/mpu6050)** (`^1.4.5`): 6-axis IMU driver with I2Cdevlib.
